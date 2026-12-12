@@ -1,0 +1,21 @@
+/* Test page layout only. Backgrounds are CSS-only (no image files). */
+body { padding: 12px; }
+.controls { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-block-end: 12px; }
+.controls .state { margin-inline-start: auto; font-family: var(--font-mono); font-size: 11px; }
+.grid { display: grid; grid-template-columns: 1fr 1fr; gap: 0; }
+.panel { padding: 16px; min-block-size: 520px; color: #888; }
+.panel-title { display: inline-block; margin: 0 0 8px; padding: 1px 6px; font-size: 11px; font-weight: 600; color: #000; background: #fff; border-radius: 4px; }
+.demo { padding: 16px; display: grid; gap: 10px; max-inline-size: 440px; }
+.demo-h { margin: 0; font-size: var(--font-size-lg); }
+.demo p { margin: 0; }
+.row { display: flex; flex-wrap: wrap; gap: 8px; margin-block-start: 8px; }
+.bg-white { background: #ffffff; }
+.bg-black { background: #000000; }
+.bg-grey { background: #808080; }
+.bg-busy {
+  background:
+    repeating-linear-gradient(45deg, rgba(255,255,255,.55) 0 10px, rgba(0,0,0,.55) 10px 20px),
+    linear-gradient(135deg, #ff3b30 0%, #ffd60a 25%, #34c759 50%, #00e5ff 70%, #0a84ff 85%, #bf5af2 100%);
+}
+.note { font-size: 11px; opacity: .8; }
+@media (max-width: 900px) { .grid { grid-template-columns: 1fr; } }

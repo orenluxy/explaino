@@ -1,0 +1,10 @@
+[package]
+name = "alive"
+description = "Anonymous daily alive ping client (D13 option a). Owner: C2."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]

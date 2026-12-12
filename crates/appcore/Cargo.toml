@@ -1,0 +1,31 @@
+[package]
+name = "appcore"
+description = "App logic behind the Tauri glue: command layer, services, worker runner, event routing. Pure Rust, tested on Linux."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+contracts = { path = "../contracts" }
+engine = { path = "../engine" }
+providers = { path = "../providers" }
+prompt = { path = "../prompt" }
+capture = { path = "../capture" }
+secrets = { path = "../secrets" }
+settings = { path = "../settings" }
+history = { path = "../history" }
+shell = { path = "../shell" }
+attach = { path = "../attach" }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+# Same pins as providers and secrets; already in the lock file.
+base64 = "=0.22.1"
+zeroize = "=1.9.2"
+
+[dev-dependencies]
+tempfile = "=3.27.0"
+png = "=0.18.1"
+history = { path = "../history", features = ["test-util"] }

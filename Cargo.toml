@@ -1,0 +1,56 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/contracts",
+    "crates/settings",
+    "crates/secrets",
+    "crates/history",
+    "crates/providers",
+    "crates/prompt",
+    "crates/capture",
+    "crates/shell",
+    "crates/engine",
+    "crates/selftest",
+    "crates/attach",
+    "crates/netguard",
+    "crates/updater",
+    "crates/license",
+    "crates/alive",
+    "crates/demo",
+    "crates/appcore",
+    "src-tauri",
+]
+# Pure crates only. src-tauri needs Windows (WebView2) and is checked in Windows CI (T1).
+# NOTE: plain `cargo check` / `cargo test` use default-members; `--workspace` uses members,
+# which also works on Linux because src-tauri gates its tauri dependencies to cfg(windows).
+default-members = [
+    "crates/contracts",
+    "crates/settings",
+    "crates/secrets",
+    "crates/history",
+    "crates/providers",
+    "crates/prompt",
+    "crates/capture",
+    "crates/shell",
+    "crates/engine",
+    "crates/selftest",
+    "crates/attach",
+    "crates/netguard",
+    "crates/updater",
+    "crates/license",
+    "crates/alive",
+    "crates/demo",
+    "crates/appcore",
+]
+
+[workspace.package]
+version = "0.0.0"
+edition = "2021"
+rust-version = "1.85"
+license = "UNLICENSED"
+publish = false
+
+[workspace.dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"

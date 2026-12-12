@@ -1,0 +1,4 @@
+[toolchain]
+# stable channel. CI (T1) pins the exact version for reproducible builds (PLAN section 4 item 9).
+channel = "1.100.1"
+profile = "minimal"

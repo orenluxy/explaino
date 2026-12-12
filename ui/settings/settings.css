@@ -1,0 +1,110 @@
+/* Settings window layout. Colours, radii, spacing and glass come from ui/theme/theme.css tokens only.
+   Logical properties only (RTL/LTR). No inline styles anywhere (CSP). */
+html, body { block-size: 100%; }
+#app { block-size: 100%; }
+
+.se-shell {
+  box-sizing: border-box;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  block-size: 100vh;
+  max-inline-size: 960px;
+  margin-inline: auto;
+  border-radius: 0;
+}
+.se-shell p, .se-shell li { unicode-bidi: normal; } /* the theme's plaintext rule would flip sentences that start with a Latin word */
+.se-center { align-self: center; justify-self: center; grid-row: 2; padding: var(--space-6); }
+
+.se-top {
+  display: grid;
+  gap: var(--space-2);
+  padding-block: var(--space-4) var(--space-2);
+  padding-inline: var(--space-6);
+  border-block-end: 1px solid var(--color-border);
+}
+.se-top h1 { margin: 0; font-size: var(--font-size-lg); }
+.se-nav { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-2); }
+.se-nav-link {
+  padding-block: var(--space-1);
+  padding-inline: var(--space-3);
+  border-radius: 999px;
+  color: var(--color-text);
+  text-decoration: none;
+  border: 1px solid transparent;
+}
+.se-nav-link:hover { border-color: var(--color-border); }
+.se-nav-link[aria-current="true"] { color: var(--color-accent-text); background-color: var(--color-accent); }
+
+.se-scroll { overflow-y: auto; padding-block: var(--space-4); padding-inline: var(--space-6); scroll-behavior: smooth; }
+.se-section { padding-block-end: var(--space-6); margin-block-end: var(--space-4); border-block-end: 1px solid var(--color-border); }
+.se-section:last-child { border-block-end: 0; }
+.se-section h2 { margin-block: 0 var(--space-3); font-size: var(--font-size-lg); }
+.se-section h3 { margin-block: 0 var(--space-2); font-size: var(--font-size-md); }
+.se-group { margin-block-start: var(--space-4); color: var(--color-text-muted); }
+
+.se-field { margin: 0 0 var(--space-4); padding: 0; border: 0; min-inline-size: 0; }
+.se-field legend, .se-label { display: block; padding: 0; margin-block-end: var(--space-1); font-weight: 600; }
+.se-hint { margin-block: 0 var(--space-2); font-size: var(--font-size-sm); }
+.se-choices { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-5); }
+.se-choices--col { flex-direction: column; gap: var(--space-2); }
+.se-choice { display: inline-flex; align-items: center; gap: var(--space-2); }
+.se-choice input { accent-color: var(--color-accent); }
+.se-select { inline-size: auto; min-inline-size: 140px; }
+.se-mono { font-family: var(--font-mono); }
+.se-textarea { resize: vertical; min-block-size: 96px; }
+.se-pre { margin: 0 0 var(--space-2); padding: var(--space-3); overflow-x: auto; white-space: pre-wrap; word-break: break-all; font-size: var(--font-size-sm); background-color: var(--color-surface); border-radius: var(--radius-sm); border: 1px solid var(--color-border); }
+.se-disclosure--off .se-pre { opacity: .6; }
+
+.se-toggle { display: grid; grid-template-columns: auto 1fr; column-gap: var(--space-3); align-items: center; margin-block-end: var(--space-3); }
+.se-toggle input { inline-size: 18px; block-size: 18px; margin: 0; accent-color: var(--color-accent); }
+.se-toggle label { font-weight: 600; }
+.se-toggle .se-hint { grid-column: 2; margin: 0; }
+
+.se-hotkey-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); }
+.se-keycaps { display: inline-flex; gap: var(--space-1); min-inline-size: 140px; }
+.se-kbd { padding-block: 2px; padding-inline: var(--space-2); border: 1px solid var(--color-border); border-radius: var(--radius-sm); background-color: var(--color-surface-raised); box-shadow: 0 1px 0 var(--color-border); font-size: var(--font-size-sm); }
+.se-status { min-block-size: 1.4em; }
+
+.se-msg { margin-block: var(--space-1) 0; font-size: var(--font-size-sm); }
+.se-msg--error { color: var(--color-danger); }
+.se-msg--warn { color: var(--color-warning); }
+.se-msg--ok { color: var(--color-ok); }
+
+.se-rules { list-style: none; margin: 0 0 var(--space-2); padding: 0; display: grid; gap: var(--space-2); }
+.se-rule { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: var(--space-2); align-items: center; }
+.se-rule-main { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; }
+.se-rule-main .glass-input { flex: 1 1 200px; }
+.se-rule-msg { grid-column: 1 / -1; margin: 0; }
+.se-add { margin-block-start: var(--space-3); }
+.se-add-row { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.se-add-row .glass-input:first-child { flex: 1 1 220px; }
+
+.se-cards { display: grid; gap: var(--space-3); grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); }
+.se-provider { display: grid; gap: var(--space-2); align-content: start; }
+.se-provider--low { border-color: var(--color-warning); }
+.se-provider-head { display: flex; justify-content: space-between; align-items: center; gap: var(--space-2); }
+.se-provider-head h3 { margin: 0; }
+.se-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.se-use { justify-self: start; }
+
+.se-danger { margin-block-start: var(--space-4); border-color: var(--color-danger); }
+.se-danger h3 { color: var(--color-danger); }
+.se-about-line { display: flex; flex-wrap: wrap; gap: var(--space-3); align-items: baseline; margin-block: 0 var(--space-2); }
+
+.se-notice { justify-content: space-between; margin-block-end: var(--space-3); border-radius: var(--radius-md); }
+.se-notice p { margin: var(--space-1) 0 0; }
+
+.se-bar {
+  display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2);
+  padding-block: var(--space-3); padding-inline: var(--space-6);
+  border-block-start: 1px solid var(--color-border);
+}
+.se-bar-text { flex: 1 1 auto; font-size: var(--font-size-sm); }
+
+@media (max-inline-size: 560px) {
+  .se-scroll, .se-top, .se-bar { padding-inline: var(--space-3); }
+  .se-rule { grid-template-columns: minmax(0, 1fr); }
+}
+
+.se-loaderr { justify-content: space-between; margin-block: 0 var(--space-3); border-radius: var(--radius-md); }
+.se-center { display: grid; gap: var(--space-3); justify-items: center; }

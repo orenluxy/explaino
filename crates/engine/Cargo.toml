@@ -1,0 +1,17 @@
+[package]
+name = "engine"
+description = "Orchestration: trigger, capture, preview gate, prompt, provider, stream, stage state. Owner: T10."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+contracts = { path = "../contracts" }
+providers = { path = "../providers" }
+prompt = { path = "../prompt" }
+capture = { path = "../capture" }
+secrets = { path = "../secrets" }
+# Same pin as the secrets crate; already in the lock file. Wipes captured bytes after use.
+zeroize = "=1.9.2"

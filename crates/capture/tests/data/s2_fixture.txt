@@ -1,0 +1,90 @@
+# Synthetic fakes only. Format: S<TAB>secret<TAB>text   or   B<TAB>text   (\n = newline, \t not allowed)
+S	4526 0181 5908 3012	Please charge my card 4526 0181 5908 3012 today, thanks
+S	5661-3186-0913-9097	card number: 5661-3186-0913-9097
+S	4974650752917035	הכרטיס שלי הוא 4974650752917035 והוא בתוקף
+S	3796 030824 62817	Amex: 3796 030824 62817.
+S	6011948219935180	Visa/Disc 6011948219935180\nCVV on the back
+S	4190937865797543237	long PAN (4190937865797543237) from the receipt
+S	5326194875749118	כרטיס אשראי: 5326194875749118.
+S	312345671	תעודת זהות 312345671 של הלקוח
+S	204581730	ID number: 204581730
+S	051239879	ת.ז. 051239879, כתובת רחוב הרצל
+S	300091188	Customer (300091188) signed up
+S	IL620108000000099999999	העבר ל-IL620108000000099999999 בבקשה
+S	GB82 WEST 1234 5698 7654 32	IBAN: GB82 WEST 1234 5698 7654 32 (UK)
+S	DE89370400440532013000	iban=DE89370400440532013000
+S	FR7630006000011234567890189	Compte: FR7630006000011234567890189.
+S	sk@@-xSIvPZZ63fFKcZjR4I0b3jRtaWr4Y9OJFLJOqOAf1lLQSAJa	OPENAI_API_KEY=sk@@-xSIvPZZ63fFKcZjR4I0b3jRtaWr4Y9OJFLJOqOAf1lLQSAJa
+S	sk@@-ant-api03-iXnkU8Is2g8nprvDd53x83rzjZZZZGeoZDMENcKH	export ANTHROPIC_KEY=sk@@-ant-api03-iXnkU8Is2g8nprvDd53x83rzjZZZZGeoZDMENcKH
+S	gh@@p_VmDGAkJiG8XnBE3NnYJoQ9WmXeHH2fdeeTFJ	git clone https://gh@@p_VmDGAkJiG8XnBE3NnYJoQ9WmXeHH2fdeeTFJ@github.com/x/y
+S	git@@hub_pat_GvVvQe1sKhBN88hXJsi6Bw_hTp3Fs2QhX6KWxOiixgVoOnzyw2MzP0ZvzOMhfWu	token git@@hub_pat_GvVvQe1sKhBN88hXJsi6Bw_hTp3Fs2QhX6KWxOiixgVoOnzyw2MzP0ZvzOMhfWu here
+S	AK@@IABBR6QMW4WXFOGO6M	aws_access_key_id = AK@@IABBR6QMW4WXFOGO6M
+S	xo@@xb-324788870829-en5n1Ae6pWzpF1qH6YytwMe4	SLACK=xo@@xb-324788870829-en5n1Ae6pWzpF1qH6YytwMe4 ok
+S	xo@@xp-577508114815-yoVFz8uZdZv8FuKKIBJl5dzpJn	slack user token xo@@xp-577508114815-yoVFz8uZdZv8FuKKIBJl5dzpJn
+S	eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJ0meq7WJjjIBAzupGhv7Ib3M03NBQNSgPwlUQia1I.D6vW5dql05ha064gIiJhgB3cxLmAxzJLJenuHjDUrhh	Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJ0meq7WJjjIBAzupGhv7Ib3M03NBQNSgPwlUQia1I.D6vW5dql05ha064gIiJhgB3cxLmAxzJLJenuHjDUrhh
+S	AI@@zajeyxG4jDPMRCxGgcjBw56EcUngmgMsRcgiz	maps key=AI@@zajeyxG4jDPMRCxGgcjBw56EcUngmgMsRcgiz&q=1
+S	f786e4d3cea27d26934b484e73cf575d	api secret f786e4d3cea27d26934b484e73cf575d
+S	cad6ba2b0aee0ca923732881584d8c4fa2815d2802827283e0ad841735815699	sha256 secret: cad6ba2b0aee0ca923732881584d8c4fa2815d2802827283e0ad841735815699 end
+S	hwNScgrLRWzBQCABugjMgeP7cGq0pbqfi14ZgTsNOVM1	token: hwNScgrLRWzBQCABugjMgeP7cGq0pbqfi14ZgTsNOVM1
+S	gl@@pat-4tuoIZWD1IAEov4QbKDF	GITLAB_TOKEN=gl@@pat-4tuoIZWD1IAEov4QbKDF
+S	sk@@_live_q1Y3gqSmPsSCdLKRcAQX9VjU	stripe sk@@_live_q1Y3gqSmPsSCdLKRcAQX9VjU
+S	PC94TNWLAVYFeRgpMPgxAFQ0FJZlCZBTToOFl9h2wJq5ty4mYwUufJSunpJC01t5	-----BEGIN RSA PRIVATE KEY-----\nPC94TNWLAVYFeRgpMPgxAFQ0FJZlCZBTToOFl9h2wJq5ty4mYwUufJSunpJC01t5\ngobuszgI6hwgk10zB0rlz5tr9spOFBCIoX9GY1cjDoBoirPfQAdzEv7g5iFqhEvv\n-----END RSA PRIVATE KEY-----
+S	eQzE2QPuwNOvpdf2YEe6rSxCnopMEmJVQpvsTnkIAeDfRrGsNrfSthSdddxH	here:\n-----BEGIN PRIVATE KEY-----\neQzE2QPuwNOvpdf2YEe6rSxCnopMEmJVQpvsTnkIAeDfRrGsNrfSthSdddxH\n-----END PRIVATE KEY-----\nbye
+S	hunter2!	password: hunter2!
+S	S3cr3t#Pass	Password = S3cr3t#Pass
+S	p4ss w0rd	"password": "p4ss w0rd", "user": 1
+S	Abc123xyz	סיסמה: Abc123xyz
+S	1q2w3e4r	הסיסמה שלי היא... סיסמא: 1q2w3e4r
+S	tr0ub4dor	PWD=tr0ub4dor
+S	מילה-סודית9	סיסמה:‏ מילה-סודית9
+S	correct-horse	login with passwd: correct-horse and go
+S	x9$Qz	pass: ok\nPassword: 'x9$Qz'
+S	correct horse battery	password: correct horse battery
+S	Tr0ub4dor&3	הסיסמה: Tr0ub4dor&3
+S	מהשמיים פתח	בסיסמה：מהשמיים פתח
+S	Zq8!kd2	secret=Zq8!kd2 # prod
+S	ab\"cd9x	{"password": "ab\"cd9x"}
+S	Ky7#mm Lp	passw: Ky7#mm Lp
+S	Wq-4_zP9x	לכניסה סיסמה: Wq-4_zP9x
+S	m1x3d C4se	Passphrase = m1x3d C4se
+B	Order #689566415 shipped
+B	הזמנה מספר 313943091 בדרך
+B	Invoice 192185305 due 2026-12-31
+B	מספר מעקב 607821010
+B	Call me at 050-123-4567 tomorrow
+B	טלפון: 03-1234567
+B	+972-52-123-4567 (mobile)
+B	Phone 0501234567 or 972521234567
+B	Meeting on 2026-12-05 at 12:30:00
+B	התאריך 05/12/2026 בשעה 14:45
+B	Released 2026-12-05T10:20:30Z
+B	Version 1.2.3 and v10.0.19045.5247
+B	Rust 1.85.0, node 22.11.0, npm 10.9.0
+B	build 20261205.1 passed
+B	uuid 550e8400-e29b-41d4-a716-446655440000
+B	commit 3f2a9c1 fixes it
+B	git abbrev 9b2d4e7f1a
+B	timestamp 1733400000000 ms
+B	epoch 1733400000
+B	ref 4047187463319128 not a card
+B	id 4452984153776020
+B	seq 4776426565150556.
+B	Total ₪1,234,567.89 including VAT
+B	price 4,111.00 USD
+B	סכום לתשלום 123456789.50 ש"ח
+B	https://example.com/path/to/page?id=12345&lang=he
+B	C:\Users\dev\Documents\project\notes.txt
+B	src/components/Settings/PasswordField2/index.tsx
+B	ThisIsAVeryLongCamelCaseIdentifierNameForTheSettingsPanel
+B	some_really_long_snake_case_function_name_for_parsing_input
+B	Please reset your password via the link we sent
+B	The password policy requires 12 characters
+B	Enter your password below
+B	סיסמה חזקה היא חשובה מאוד
+B	what is a passphrase?
+B	IBAN-like DE89370400440532013001 fails the check
+B	tracking RB123456789IL delivered
+B	Hello world, this is a plain sentence 😀 with emoji and RTL ‏ marks
+B	שלום עולם, זו שורה רגילה בעברית עם מספרים 12 ו-345
+B	Chapter 12, page 345, line 6789
+B	room 4 floor 12 building 7

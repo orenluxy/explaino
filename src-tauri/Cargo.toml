@@ -1,0 +1,62 @@
+[package]
+name = "app"
+description = "Tauri app crate: config, capabilities, CSP, glue only (T0; glue by T10)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+name = "app_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+# Pure part of the glue (contract tables, error/probe mapping, updater hook, lifecycle rules).
+# It compiles and is tested on Linux. All logic lives in the pure crates; this crate only wires.
+[dependencies]
+appcore = { path = "../crates/appcore" }
+contracts = { path = "../crates/contracts" }
+shell = { path = "../crates/shell" }
+serde_json = { workspace = true }
+# `default-features = false`: the client (and its network/crypto dependencies) comes only with the
+# channel feature `beta`; the Store build gets `updater/store` and no update client at all.
+updater = { path = "../crates/updater", default-features = false }
+semver = "=1.0.28"
+
+# Tauri (WebView2) is Windows-only for this product. Gating the dependencies to cfg(windows)
+# keeps `cargo check --workspace` green on the Linux server, which has no webkit2gtk.
+# Not target-gated: `build.rs` runs on the build HOST, so `cfg(windows)` there would skip the real
+# build step when this app is checked from Linux for the Windows target.
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[target.'cfg(windows)'.dependencies]
+tauri = { version = "2", features = ["tray-icon"] }
+prompt = { path = "../crates/prompt" }
+secrets = { path = "../crates/secrets" }
+settings = { path = "../crates/settings" }
+history = { path = "../crates/history" }
+selftest = { path = "../crates/selftest" }
+serde = { workspace = true }
+# Same pinned version as shell/capture/secrets, so no second copy is built; only features differ.
+windows = { version = "=0.62.2", features = [
+    "Win32_Foundation",
+    "Win32_Security",
+    "Win32_System_Com",
+    "Win32_System_DataExchange",
+    "Win32_System_Memory",
+    "Win32_System_Ole",
+    "Win32_System_Threading",
+    "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_UI_Shell",
+    "Win32_UI_WindowsAndMessaging",
+] }
+
+[dev-dependencies]
+tempfile = "=3.27.0"
+
+[features]
+# Distribution channel switches. `beta` = the self-updating build, `store` = the Store build (no update client).
+default = ["beta"]
+beta = ["updater/client"]
+store = ["updater/store"]

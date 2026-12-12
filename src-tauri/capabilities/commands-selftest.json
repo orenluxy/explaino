@@ -1,0 +1,11 @@
+{
+  "identifier": "commands-selftest",
+  "description": "The app commands the selftest page calls (ui/selftest/ipc.ts) and no others. Checked by a test against that file.",
+  "windows": [
+    "selftest"
+  ],
+  "permissions": [
+    "allow-selftest-run",
+    "allow-selftest-copy"
+  ]
+}

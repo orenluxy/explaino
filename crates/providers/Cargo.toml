@@ -1,0 +1,22 @@
+[package]
+name = "providers"
+description = "Provider trait, adapters and privacy profiles."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+contracts = { path = "../contracts" }
+serde = { workspace = true }
+serde_json = { workspace = true }
+# Blocking HTTP client. Chosen over reqwest: no async runtime, far fewer dependencies.
+# Feature "tls" = rustls (ring); default features (gzip etc.) off. NO native-tls / openssl.
+ureq = { version = "=2.12.1", default-features = false, features = ["tls"] }
+# Base64 for image / PDF data URLs.
+base64 = "=0.22.1"
+# T5 (OpenRouter PKCE): S256 challenge. RustCrypto, no_std-capable, already in the lock file (transitive).
+sha2 = "=0.11.3"
+# T5: OS CSPRNG for verifier (64 bytes) and `state` (32 bytes). Smallest well-known crate; 0.2 line already locked.
+getrandom = "=0.2.17"

@@ -1,0 +1,12 @@
+{
+  "identifier": "commands-menu",
+  "description": "The app commands the menu page calls (ui/menu/ipc.ts) and no others. Checked by a test against that file.",
+  "windows": [
+    "menu"
+  ],
+  "permissions": [
+    "allow-menu-choose",
+    "allow-menu-dismiss",
+    "allow-ui-ready"
+  ]
+}

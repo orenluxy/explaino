@@ -1,0 +1,95 @@
+{
+  "profiles": [
+    {
+      "key": "anthropic",
+      "rating": "High",
+      "trains_on_api_data": "no",
+      "retention": "Auto-deleted within 30 days; flagged policy violations up to 2 years (scores 7 years); feedback data 5 years.",
+      "zero_retention_route": "Exists by agreement; the page does not say who qualifies.",
+      "per_request_controls": ["never send feedback"],
+      "warn": false,
+      "confirm_once_per_session": false,
+      "sources": ["https://privacy.claude.com/en/articles/7996866", "https://privacy.claude.com/en/articles/7996868"],
+      "checked_on": "2026-12-05",
+      "unverified": ["Anthropic ZDR eligibility rules"]
+    },
+    {
+      "key": "openai",
+      "rating": "High",
+      "trains_on_api_data": "no",
+      "retention": "Abuse logs up to 30 days; Responses app state 30 days when store is true or default. Re-read 2026-12-05: abuse logs up to 30 days, no training by default (opt-in only).",
+      "zero_retention_route": "ZDR / Modified Abuse Monitoring: approved eligible customers only; contact sales.",
+      "per_request_controls": ["store:false on every request"],
+      "warn": false,
+      "confirm_once_per_session": false,
+      "sources": ["https://developers.openai.com/api/docs/guides/your-data"],
+      "checked_on": "2026-12-05",
+      "unverified": []
+    },
+    {
+      "key": "gemini_paid",
+      "rating": "MediumHigh",
+      "trains_on_api_data": "no",
+      "retention": "Limited period, number of days not stated; may be processed in any country.",
+      "zero_retention_route": "Not found.",
+      "per_request_controls": [],
+      "warn": false,
+      "confirm_once_per_session": false,
+      "sources": ["https://aistudio.google.com/docs/terms"],
+      "checked_on": "2026-12-05",
+      "unverified": ["Gemini retention days"]
+    },
+    {
+      "key": "gemini_free",
+      "rating": "Low",
+      "trains_on_api_data": "yes",
+      "retention": "Not separately stated. Human reviewers may read the data.",
+      "zero_retention_route": "None.",
+      "per_request_controls": [],
+      "warn": true,
+      "confirm_once_per_session": true,
+      "sources": ["https://aistudio.google.com/docs/terms"],
+      "checked_on": "2026-12-05",
+      "unverified": ["Gemini retention days"]
+    },
+    {
+      "key": "deepseek",
+      "rating": "Low",
+      "trains_on_api_data": "unknown",
+      "retention": "No fixed period. The policy lists training as a purpose and covers data stored in the PRC; it does not say whether API traffic is covered.",
+      "zero_retention_route": "None found.",
+      "per_request_controls": [],
+      "warn": true,
+      "confirm_once_per_session": true,
+      "sources": ["https://cdn.deepseek.com/policies/en-US/deepseek-privacy-policy.html", "https://api-docs.deepseek.com/quick_start/pricing"],
+      "checked_on": "2026-12-05",
+      "unverified": ["DeepSeek API-specific terms", "DeepSeek vision on the model we would use (vision yes on deepseek-flash, not supported on deepseek-v4-pro)"]
+    },
+    {
+      "key": "openrouter",
+      "rating": "MediumHigh",
+      "trains_on_api_data": "varies",
+      "retention": "OpenRouter itself does not store prompts or responses unless the user turns on logging. The downstream model provider may train or retain; provider-dependent. The Medium-high rating holds ONLY because the app always sends data_collection deny; without it the rating is Medium, and it is not confirmed that deny overrides a looser account setting.",
+      "zero_retention_route": "zdr:true per request routes only to zero-retention endpoints (strict mode; fewer models).",
+      "per_request_controls": ["provider.data_collection:deny always", "optional strict mode adds zdr:true"],
+      "warn": false,
+      "confirm_once_per_session": false,
+      "sources": ["https://openrouter.ai/docs/guides/privacy/logging", "https://openrouter.ai/docs/guides/privacy/data-collection", "https://openrouter.ai/docs/guides/routing/provider-selection"],
+      "checked_on": "2026-12-05",
+      "unverified": ["Whether OpenRouter honours per-request data_collection deny over a looser account setting (re-read 2026-12-05: the data-collection page does not say)"]
+    },
+    {
+      "key": "chatgpt_sign_in",
+      "rating": "Unknown",
+      "trains_on_api_data": "unknown",
+      "retention": "Not checked: governed by the user's ChatGPT plan terms.",
+      "zero_retention_route": "Not checked.",
+      "per_request_controls": [],
+      "warn": false,
+      "confirm_once_per_session": false,
+      "sources": ["https://developers.openai.com/api/docs/guides/your-data"],
+      "checked_on": "2026-12-05",
+      "unverified": ["Everything: reserved slot, governed by the user's ChatGPT plan terms"]
+    }
+  ]
+}

@@ -1,0 +1,9 @@
+[
+  { "code": "he", "english_name": "Hebrew", "native_name": "עברית", "dir": "rtl", "script_note": "Use standard modern Hebrew without niqqud." },
+  { "code": "en", "english_name": "English", "native_name": "English", "dir": "ltr" },
+  { "code": "ar", "english_name": "Arabic", "native_name": "العربية", "dir": "rtl", "script_note": "Use Modern Standard Arabic." },
+  { "code": "ru", "english_name": "Russian", "native_name": "Русский", "dir": "ltr" },
+  { "code": "fr", "english_name": "French", "native_name": "Français", "dir": "ltr" },
+  { "code": "es", "english_name": "Spanish", "native_name": "Español", "dir": "ltr" },
+  { "code": "de", "english_name": "German", "native_name": "Deutsch", "dir": "ltr" }
+]

@@ -1,0 +1,305 @@
+/* Liquid-glass theme (G1). Token NAMES are fixed by TOKENS.md; this file owns the values.
+   Switch: <html data-theme="light|dark">; "system" = attribute absent (or "system").
+   Glass: <html data-glass="full|reduced|off"> and class "no-glass" (OS says no transparency).
+   System fonts only, no remote loads (CSP). Logical properties only, so RTL works.
+   contrast.mjs parses the token blocks below: keep one "--name: value;" per line. */
+
+/* ---- tokens shared by every theme ---- */
+:root {
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 18px;
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  /* Hebrew-capable system stacks: Segoe UI (Windows), Arial/Tahoma carry Hebrew glyphs. */
+  --font-sans: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, Arial, Tahoma, "Noto Sans Hebrew", "Noto Sans", sans-serif;
+  --font-mono: "Cascadia Mono", Consolas, "DejaVu Sans Mono", monospace;
+  --font-size-sm: 12px;
+  --font-size-md: 14px;
+  --font-size-lg: 17px;
+  --line-height: 1.55;
+  --glass-blur: 20px;
+  --glass-noise: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='120' height='120'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 .5  0 0 0 0 .5  0 0 0 0 .5  0 0 0 .5 0'/></filter><rect width='100%25' height='100%25' filter='url(%23n)'/></svg>");
+  --glass-noise-opacity: .05;
+  --focus-ring: 2px;
+}
+
+/* ---- light (default) ---- */
+:root,
+:root[data-theme="light"] {
+  color-scheme: light;
+  --color-surface: #f2f2f5;
+  --color-surface-raised: #ffffff;
+  --color-text: #15151a;
+  --color-text-muted: #484850;
+  --color-accent: #0a5fd0;
+  --color-accent-text: #ffffff;
+  --color-border: rgba(0, 0, 0, .22);
+  --color-danger: #a8071a;
+  --color-warning: #6b3f00;
+  --color-ok: #14602e;
+  --glass-fill: rgba(255, 255, 255, .80);
+  --glass-fill-reduced: rgba(255, 255, 255, .92);
+  --glass-fill-solid: #f7f7fa;
+  --glass-highlight: rgba(255, 255, 255, .70);
+  --glass-specular: rgba(255, 255, 255, .30);
+  --glass-shadow: 0 6px 24px rgba(0, 0, 0, .18);
+}
+
+/* ---- dark ---- */
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --color-surface: #1c1c22;
+  --color-surface-raised: #2a2a32;
+  --color-text: #f5f5f8;
+  --color-text-muted: #cacad2;
+  --color-accent: #4c9bff;
+  --color-accent-text: #04122a;
+  --color-border: rgba(255, 255, 255, .26);
+  --color-danger: #ffa3ab;
+  --color-warning: #ffc861;
+  --color-ok: #6fe39a;
+  --glass-fill: rgba(24, 24, 30, .88);
+  --glass-fill-reduced: rgba(24, 24, 30, .94);
+  --glass-fill-solid: #202027;
+  --glass-highlight: rgba(255, 255, 255, .22);
+  --glass-specular: rgba(255, 255, 255, .07);
+  --glass-shadow: 0 6px 24px rgba(0, 0, 0, .55);
+}
+
+/* ---- system: no data-theme (or "system") follows the OS. Same values as the dark block above. ---- */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]):not([data-theme="dark"]) {
+    color-scheme: dark;
+    --color-surface: #1c1c22;
+    --color-surface-raised: #2a2a32;
+    --color-text: #f5f5f8;
+    --color-text-muted: #cacad2;
+    --color-accent: #4c9bff;
+    --color-accent-text: #04122a;
+    --color-border: rgba(255, 255, 255, .26);
+    --color-danger: #ffa3ab;
+    --color-warning: #ffc861;
+    --color-ok: #6fe39a;
+    --glass-fill: rgba(24, 24, 30, .88);
+    --glass-fill-reduced: rgba(24, 24, 30, .94);
+    --glass-fill-solid: #202027;
+    --glass-highlight: rgba(255, 255, 255, .22);
+    --glass-specular: rgba(255, 255, 255, .07);
+    --glass-shadow: 0 6px 24px rgba(0, 0, 0, .55);
+  }
+}
+
+/* ---- glass levels. Specificity is raised (:root x3) so these beat the system-dark block. ---- */
+:root:root:root[data-glass="reduced"] {
+  --glass-fill: var(--glass-fill-reduced);
+  --glass-blur: 8px;
+  --glass-noise-opacity: 0;
+}
+:root:root:root[data-glass="off"],
+:root:root:root.no-glass {
+  --glass-fill: var(--glass-fill-solid);
+  --glass-fill-reduced: var(--glass-fill-solid);
+  --glass-blur: 0px;
+  --glass-highlight: var(--color-border);
+  --glass-specular: transparent;
+  --glass-noise-opacity: 0;
+  --glass-shadow: 0 1px 3px rgba(0, 0, 0, .25);
+}
+@media (prefers-contrast: more) {
+  :root:root:root {
+    --glass-fill: var(--glass-fill-solid);
+    --glass-fill-reduced: var(--glass-fill-solid);
+    --glass-blur: 0px;
+    --glass-highlight: var(--color-text);
+    --glass-specular: transparent;
+    --glass-noise-opacity: 0;
+    --color-border: var(--color-text);
+  }
+}
+
+/* ---- base ---- */
+html {
+  font-family: var(--font-sans);
+  font-size: var(--font-size-md);
+  line-height: var(--line-height);
+  color: var(--color-text);
+  background: var(--color-surface);
+  -webkit-font-smoothing: antialiased;
+}
+body { margin: 0; }
+/* Direction comes from <html dir> (applyDir). Paragraphs of answers pick their own. */
+p, li, .auto-dir { unicode-bidi: plaintext; }
+bdi { unicode-bidi: isolate; }
+code, kbd, samp, pre { font-family: var(--font-mono); direction: ltr; unicode-bidi: isolate; }
+:focus-visible { outline: var(--focus-ring) solid var(--color-accent); outline-offset: 2px; }
+
+/* ---- glass surface: ONE blur layer per surface. Children never set backdrop-filter. ---- */
+.glass {
+  position: relative;
+  isolation: isolate;
+  color: var(--color-text);
+  background-color: var(--glass-fill);
+  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(1.4);
+  backdrop-filter: blur(var(--glass-blur)) saturate(1.4);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--glass-shadow), inset 0 0 0 1px var(--glass-highlight);
+}
+/* Top specular + noise live on a pseudo-element: static paint only, never animated. */
+.glass::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  pointer-events: none;
+  background-image: linear-gradient(to bottom, var(--glass-specular), transparent 42%);
+}
+.glass::after { /* noise strength kept separate from the specular */
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  pointer-events: none;
+  background-image: var(--glass-noise);
+  opacity: var(--glass-noise-opacity);
+  mix-blend-mode: overlay;
+}
+
+/* Card inside a glass surface: no second blur, a slightly stronger tint only. */
+.glass-card {
+  color: var(--color-text);
+  background-color: var(--color-surface-raised);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  padding-block: var(--space-3);
+  padding-inline: var(--space-4);
+  box-shadow: inset 0 1px 0 var(--glass-highlight);
+}
+.glass-card--clear { background-color: transparent; }
+
+.glass-button {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  min-block-size: 32px;
+  padding-block: var(--space-2);
+  padding-inline: var(--space-4);
+  font: inherit;
+  font-weight: 600;
+  color: var(--color-text);
+  background-color: var(--color-surface-raised);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  box-shadow: inset 0 1px 0 var(--glass-highlight);
+  cursor: pointer;
+  transition: background-color .12s ease, border-color .12s ease; /* colour only, no blur animation */
+}
+.glass-button:hover { border-color: var(--color-accent); }
+.glass-button:active { background-color: var(--color-surface); }
+.glass-button--primary {
+  color: var(--color-accent-text);
+  background-color: var(--color-accent);
+  border-color: transparent;
+}
+.glass-button--primary:hover { filter: brightness(1.08); border-color: transparent; }
+.glass-button--danger { color: var(--color-danger); }
+.glass-button:disabled { opacity: .55; cursor: not-allowed; }
+
+.glass-input {
+  box-sizing: border-box;
+  inline-size: 100%;
+  min-block-size: 32px;
+  padding-block: var(--space-2);
+  padding-inline: var(--space-3);
+  font: inherit;
+  color: var(--color-text);
+  background-color: var(--color-surface-raised);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, .12);
+}
+.glass-input::placeholder { color: var(--color-text-muted); opacity: 1; }
+.glass-input:focus { border-color: var(--color-accent); outline: var(--focus-ring) solid var(--color-accent); outline-offset: 1px; }
+.glass-input[aria-invalid="true"] { border-color: var(--color-danger); }
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding-block: 2px;
+  padding-inline: var(--space-3);
+  font-size: var(--font-size-sm);
+  color: var(--color-text);
+  background-color: var(--color-surface-raised);
+  border: 1px solid var(--color-border);
+  border-radius: 999px;
+  white-space: nowrap;
+}
+.chip[aria-pressed="true"], .chip--active {
+  color: var(--color-accent-text);
+  background-color: var(--color-accent);
+  border-color: transparent;
+}
+
+/* Status strip: thin bar for privacy / status lines. */
+.strip {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding-block: var(--space-2);
+  padding-inline: var(--space-4);
+  font-size: var(--font-size-sm);
+  color: var(--color-text);
+  background-color: var(--color-surface-raised);
+  border-block: 1px solid var(--color-border);
+  border-inline-start: 3px solid var(--color-accent);
+}
+.strip--warning { border-inline-start-color: var(--color-warning); }
+.strip--danger { border-inline-start-color: var(--color-danger); }
+.strip--ok { border-inline-start-color: var(--color-ok); }
+.text-muted { color: var(--color-text-muted); }
+
+/* Without backdrop-filter support the page behind shows through: use the solid fill. */
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .glass { background-color: var(--glass-fill-solid); }
+}
+
+/* Forced colors (Windows high contrast): system colours, no shadows or images. */
+@media (forced-colors: active) {
+  .glass, .glass-card, .glass-button, .glass-input, .chip, .strip {
+    background-color: Canvas;
+    color: CanvasText;
+    border: 1px solid CanvasText;
+    box-shadow: none;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+  .glass::before, .glass::after { display: none; }
+  .glass-button--primary, .chip[aria-pressed="true"], .chip--active { background-color: Highlight; color: HighlightText; }
+  .glass-button:disabled { color: GrayText; border-color: GrayText; }
+  :focus-visible { outline-color: Highlight; }
+}
+
+/* No animated blur ever; honour reduced motion for the colour transitions too. */
+@media (prefers-reduced-motion: reduce) {
+  .glass-button { transition: none; }
+}
+
+/* Solid fallbacks: no backdrop-filter at all (tokens alone would leave a 0px blur layer). */
+:root:root:root[data-glass="off"] .glass,
+:root:root:root.no-glass .glass {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+@media (prefers-contrast: more) {
+  .glass { -webkit-backdrop-filter: none; backdrop-filter: none; }
+}

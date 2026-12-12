@@ -1,0 +1,24 @@
+{
+  "identifier": "commands-popup",
+  "description": "The app commands the popup page calls (ui/popup/ipc.ts) and no others. Checked by a test against that file.",
+  "windows": [
+    "popup"
+  ],
+  "permissions": [
+    "allow-popup-get-context",
+    "allow-popup-more",
+    "allow-popup-follow-up",
+    "allow-popup-stop",
+    "allow-popup-retry",
+    "allow-popup-set-language",
+    "allow-popup-set-level",
+    "allow-popup-attach-files",
+    "allow-popup-remove-attachment",
+    "allow-popup-get-sent-image",
+    "allow-popup-copy-text",
+    "allow-popup-open-link",
+    "allow-popup-open-settings",
+    "allow-popup-close",
+    "allow-ui-ready"
+  ]
+}

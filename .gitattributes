@@ -1,0 +1,5 @@
+# Same bytes on every OS: tests compare JSON/text literally (a CRLF checkout broke netguard tests on Windows CI).
+* text=auto eol=lf
+*.png binary
+*.ico binary
+*.woff2 binary

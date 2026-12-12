@@ -1,0 +1,90 @@
+{
+  "schema_version": 1,
+  "_comment": "Data table filled from PLAN.md section 20.6 (primary docs read 2026-12-05). A null limit means 'not found / not stated' and is NOT unlimited: the guard falls back to the lowest known value of that limit across all providers (computed at load: file 50 MiB, image 7,500,000, pdf pages 100, images 100, inline 20 MiB) unless the entry lists the field in \"unlimited\" (none do). A PDF whose page count cannot be read is allowed with a warning (owner decision 2026-12-05); the adapter must map the provider 400 for too many pages to a plain bilingual message. Fields listed in 'unverified' are not confirmed in the docs. Gemini inline limit conflict (20 MB image page vs 50 MB PDF page): 20 MB is used.",
+  "providers": {
+    "anthropic": {
+      "image": true,
+      "pdf_native": true,
+      "image_formats": ["png", "jpeg", "webp", "gif"],
+      "max_file_bytes": 134217728,
+      "max_image_bytes": 7500000,
+      "max_pdf_pages": 100,
+      "max_images": 100,
+      "inline_limit": 134217728,
+      "source": "Claude API docs (vision + PDF support), plan 20.6",
+      "checked": "2026-12-05",
+      "unverified": ["image_formats", "inline_limit"],
+      "notes": "Image 10 MB base64 = about 7.5 MB raw (derived). PDF request 128 MB; pages 600, but 100 when context is under 1M tokens: the conservative 100 is used. Images 100 per request (200k context); 3000 px per image if more than 20 images (not enforced)."
+    },
+    "openai": {
+      "image": true,
+      "pdf_native": true,
+      "image_formats": ["png", "jpeg", "webp", "gif"],
+      "max_file_bytes": 52428800,
+      "max_image_bytes": null,
+      "max_pdf_pages": null,
+      "max_images": 1500,
+      "inline_limit": 52428800,
+      "source": "OpenAI docs (images and vision, file inputs), plan 20.6",
+      "checked": "2026-12-05",
+      "unverified": ["max_pdf_pages", "max_image_bytes", "inline_limit"],
+      "notes": "PDF 50 MB per file and 50 MB total per request; page limit not stated. Images: 512 MB per request (not used as the limit, the 50 MB total is). GIF must not be animated."
+    },
+    "google": {
+      "image": true,
+      "pdf_native": true,
+      "image_formats": ["png", "jpeg", "webp", "heic", "heif"],
+      "max_file_bytes": 52428800,
+      "max_image_bytes": null,
+      "max_pdf_pages": 1000,
+      "max_images": 3600,
+      "inline_limit": 20971520,
+      "source": "Gemini API docs (image understanding, document understanding), plan 20.6",
+      "checked": "2026-12-05",
+      "unverified": ["inline_limit", "max_image_bytes"],
+      "notes": "CONFLICT not resolved: image page says 20 MB inline, PDF page says 50 MB inline. The app treats 20 MB as the inline limit and never uses the Files API (48 h retention on Google)."
+    },
+    "openrouter": {
+      "image": true,
+      "pdf_native": true,
+      "image_formats": ["png", "jpeg", "webp"],
+      "max_file_bytes": null,
+      "max_image_bytes": null,
+      "max_pdf_pages": null,
+      "max_images": null,
+      "inline_limit": null,
+      "source": "OpenRouter docs (multimodal, PDF inputs), plan 20.6",
+      "checked": "2026-12-05",
+      "unverified": ["image", "pdf_native", "image_formats", "max_file_bytes", "max_image_bytes", "max_pdf_pages", "max_images", "inline_limit"],
+      "notes": "Depends on the chosen model: native PDF and image support are model-conditional, the adapter must check the model (the guards cannot). Null limits fall back to the conservative defaults. The request adapter pins engine native and never lets a parser engine (mistral-ocr, cloudflare-ai) see the file; a model without native PDF support must be refused by the adapter (the third-party parser would read the PDF)."
+    },
+    "deepseek": {
+      "image": true,
+      "pdf_native": false,
+      "image_formats": ["png", "jpeg"],
+      "max_file_bytes": null,
+      "max_image_bytes": null,
+      "max_pdf_pages": null,
+      "max_images": null,
+      "inline_limit": null,
+      "source": "DeepSeek pricing page, plan 20.6",
+      "checked": "2026-12-05",
+      "unverified": ["image", "image_formats", "max_file_bytes", "max_image_bytes", "max_images", "inline_limit"],
+      "notes": "Vision only on deepseek-flash (deepseek-v4-pro is 'not supported'): the adapter must check the model before sending an image. No PDF support found."
+    },
+    "chatgpt_sign_in": {
+      "image": false,
+      "pdf_native": false,
+      "image_formats": [],
+      "max_file_bytes": null,
+      "max_image_bytes": null,
+      "max_pdf_pages": null,
+      "max_images": null,
+      "inline_limit": null,
+      "source": "Reserved provider, not implemented in v1",
+      "checked": "2026-12-05",
+      "unverified": ["image", "pdf_native", "inline_limit"],
+      "notes": "Reserved. Nothing is accepted."
+    }
+  }
+}

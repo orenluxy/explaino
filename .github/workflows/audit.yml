@@ -1,0 +1,288 @@
+# Supply-chain audit. Owner: task S5 (PLAN section 4 item 9). Policy files: deny.toml, scripts/ci/check-pins.mjs.
+# Runs on pull requests, pushes to main, every Monday, and by hand. Lane pushes do NOT trigger it
+# (use "Run workflow" or `gh workflow run audit.yml --ref <branch>`), to avoid duplicate load next to build.yml.
+# Every third-party action is pinned by full commit SHA; every CLI tool is installed at an exact version.
+name: audit
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: '17 4 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  RUST_VERSION: '1.100.1'
+  RUSTUP_TOOLCHAIN: '1.100.1'
+  TAURI_CLI_VERSION: '2.13.0'
+  CARGO_DENY_VERSION: '0.22.3'
+  CARGO_AUDIT_VERSION: '0.22.2'
+  CARGO_CYCLONEDX_VERSION: '0.5.10'
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: '0'
+
+jobs:
+  pins:
+    name: action pins
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Every uses is a 40-hex SHA, no PIN_ME placeholder
+        run: node scripts/ci/check-pins.mjs
+
+  cargo-deny:
+    name: cargo-deny (licenses, bans, advisories, sources)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install pinned Rust toolchain
+        run: rustup toolchain install "$RUST_VERSION" --profile minimal --no-self-update
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: tool
+        with:
+          path: ~/.cargo/bin/cargo-deny
+          key: cargo-deny-${{ runner.os }}-${{ env.CARGO_DENY_VERSION }}-rust${{ env.RUST_VERSION }}
+      - name: Install cargo-deny (pinned, --locked)
+        if: steps.tool.outputs.cache-hit != 'true'
+        run: cargo install --locked cargo-deny --version "$CARGO_DENY_VERSION"
+      - name: cargo deny check (policy in deny.toml)
+        run: |
+          v="$(cargo deny --version)"; echo "$v"
+          [ "${v##* }" = "$CARGO_DENY_VERSION" ] || { echo "::error::expected cargo-deny $CARGO_DENY_VERSION, got: $v"; exit 1; }
+          cargo deny --locked check 2>&1 | tee "$RUNNER_TEMP/deny.log"
+          exit "${PIPESTATUS[0]}"
+      - name: Summary
+        if: always()
+        run: |
+          { echo '### cargo-deny'; echo '```'; grep -E '^(advisories|error|warning\[)' "$RUNNER_TEMP/deny.log" | sort | uniq -c | head -40 || true; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+
+  cargo-audit:
+    name: cargo-audit (RustSec)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install pinned Rust toolchain
+        run: rustup toolchain install "$RUST_VERSION" --profile minimal --no-self-update
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: tool
+        with:
+          path: ~/.cargo/bin/cargo-audit
+          key: cargo-audit-${{ runner.os }}-${{ env.CARGO_AUDIT_VERSION }}-rust${{ env.RUST_VERSION }}
+      - name: Install cargo-audit (pinned, --locked)
+        if: steps.tool.outputs.cache-hit != 'true'
+        run: cargo install --locked cargo-audit --version "$CARGO_AUDIT_VERSION"
+      # Vulnerabilities, yanked, unmaintained and unsound all fail (--deny warnings).
+      # One exception: RUSTSEC-2026-0543 (chrono unmaintained). chrono sits in Cargo.lock only as an optional feature of
+      # serde_with that no crate enables: `cargo tree --target all --all-features -i chrono` finds no package, and
+      # cargo-deny (which reads the real build graph) does not report it. Remove this --ignore when it stops appearing.
+      - name: cargo audit
+        run: |
+          v="$(cargo audit --version)"; echo "$v"
+          [ "${v##* }" = "$CARGO_AUDIT_VERSION" ] || { echo "::error::expected cargo-audit $CARGO_AUDIT_VERSION, got: $v"; exit 1; }
+          cargo audit --deny warnings --ignore RUSTSEC-2026-0543 2>&1 | tee "$RUNNER_TEMP/audit.log"
+          exit "${PIPESTATUS[0]}"
+      - name: Summary
+        if: always()
+        run: |
+          { echo '### cargo-audit'; echo '```'; tail -40 "$RUNNER_TEMP/audit.log"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+
+  npm-audit:
+    name: npm audit
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22'
+      # package.json has no `dependencies`: svelte and vite are devDependencies yet are bundled into the shipped UI,
+      # so `--omit=dev` would audit an empty tree. The FULL tree gates (high and critical fail the run).
+      - name: "npm audit, full tree (gate, high or critical)"
+        run: npm audit --audit-level=high
+      - name: npm audit, full tree, all severities (report)
+        if: always()
+        run: |
+          rc=0; npm audit > "$RUNNER_TEMP/npm-audit-full.txt" 2>&1 || rc=$?
+          cat "$RUNNER_TEMP/npm-audit-full.txt"
+          { echo "### npm audit (full tree, all severities; exit code $rc)"; echo '```'; tail -30 "$RUNNER_TEMP/npm-audit-full.txt"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+
+  sbom:
+    name: SBOM (CycloneDX, Rust + npm)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install pinned Rust toolchain
+        run: rustup toolchain install "$RUST_VERSION" --profile minimal --no-self-update
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: tool
+        with:
+          path: ~/.cargo/bin/cargo-cyclonedx
+          key: cargo-cyclonedx-${{ runner.os }}-${{ env.CARGO_CYCLONEDX_VERSION }}-rust${{ env.RUST_VERSION }}
+      - name: Install cargo-cyclonedx (pinned, --locked)
+        if: steps.tool.outputs.cache-hit != 'true'
+        run: cargo install --locked cargo-cyclonedx --version "$CARGO_CYCLONEDX_VERSION"
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22'
+      - name: Generate SBOMs
+        run: |
+          v="$(cargo cyclonedx --version)"; echo "$v"
+          [ "${v##* }" = "$CARGO_CYCLONEDX_VERSION" ] || { echo "::error::expected cargo-cyclonedx $CARGO_CYCLONEDX_VERSION, got: $v"; exit 1; }
+          mkdir -p sbom
+          cargo cyclonedx --format json --all-features
+          find crates src-tauri -maxdepth 2 -name '*.cdx.json' -exec mv {} sbom/ \;
+          npm ci --ignore-scripts
+          npm sbom --sbom-format cyclonedx --omit dev > sbom/npm-production.cdx.json
+          npm sbom --sbom-format cyclonedx > sbom/npm-full.cdx.json
+          ls -l sbom
+          n="$(ls sbom/*.cdx.json | wc -l)"
+          [ "$n" -ge 3 ] || { echo "::error::expected Rust SBOMs plus two npm SBOMs, found $n files"; exit 1; }
+          (cd sbom && sha256sum *.cdx.json) | tee sbom/SHA256SUMS
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sbom-${{ github.sha }}
+          path: sbom/
+          if-no-files-found: error
+          retention-days: 90
+
+  # Reproducible-build check: the same commit, built twice on two separate fresh runners (no shared target cache),
+  # then the SHA-256 of the NSIS installer and of the app.exe inside it are compared. The result is reported as it is.
+  # Two variants, two legs each (4 builds). `default` is the shipping build (same flags as build.yml).
+  # `brepro` adds the MSVC linker flag /Brepro, which replaces the PE timestamp and the PDB GUID with a content hash.
+  repro-build:
+    # Heavy (4 Windows builds, ~35 Windows min): runs only on the weekly schedule and manual dispatch, not on push or pull request.
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    name: repro build ${{ matrix.variant }} ${{ matrix.leg }}
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [default, brepro]
+        leg: [a, b]
+    env:
+      RUSTFLAGS: ${{ matrix.variant == 'brepro' && '-C link-arg=/Brepro' || '' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install pinned Rust toolchain
+        shell: bash
+        run: rustup toolchain install "$RUST_VERSION" --profile minimal --no-self-update
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22'
+      # Only the CLI binary is cached, never `target`: both legs must compile from scratch.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: clicache
+        with:
+          path: ~/.cargo/bin/cargo-tauri.exe
+          key: tauri-cli-${{ runner.os }}-${{ env.TAURI_CLI_VERSION }}-rust${{ env.RUST_VERSION }}
+      - name: Install tauri-cli (pinned, --locked)
+        if: steps.clicache.outputs.cache-hit != 'true'
+        shell: bash
+        run: cargo install tauri-cli --version "$TAURI_CLI_VERSION" --locked
+      - name: Check tauri-cli version
+        shell: bash
+        run: |
+          v="$(cargo tauri --version)"; echo "$v"
+          [ "${v##* }" = "$TAURI_CLI_VERSION" ] || { echo "::error::expected tauri-cli exactly $TAURI_CLI_VERSION, got: $v"; exit 1; }
+      - name: Install UI dependencies
+        shell: bash
+        run: npm ci
+      - name: Build NSIS installer and hash it
+        shell: pwsh
+        run: |
+          $cfg = Join-Path $env:RUNNER_TEMP 'tauri-ci.json'
+          Set-Content -LiteralPath $cfg -Value '{"bundle":{"active":true}}' -Encoding ascii
+          $env:SOURCE_DATE_EPOCH = (git log -1 --format=%ct)
+          cargo tauri build --bundles nsis --config $cfg -- --locked
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $exe = @(Get-ChildItem -Path 'target/release/bundle/nsis' -Filter *.exe -File -ErrorAction SilentlyContinue)
+          if ($exe.Count -ne 1) { Write-Host "::error::expected exactly one NSIS .exe, found $($exe.Count)"; exit 1 }
+          $app = Get-Item -LiteralPath 'target/release/app.exe'
+          New-Item -ItemType Directory -Force -Path repro-out | Out-Null
+          Copy-Item -LiteralPath $exe[0].FullName -Destination 'repro-out/installer.exe'
+          Copy-Item -LiteralPath $app.FullName -Destination 'repro-out/app.exe'
+          $ih = (Get-FileHash -Algorithm SHA256 -LiteralPath 'repro-out/installer.exe').Hash.ToLower()
+          $ah = (Get-FileHash -Algorithm SHA256 -LiteralPath 'repro-out/app.exe').Hash.ToLower()
+          @("$ih  installer.exe  ($($exe[0].Name), $($exe[0].Length) bytes)", "$ah  app.exe  ($($app.Length) bytes)") | Set-Content -LiteralPath 'repro-out/SHA256.txt' -Encoding ascii
+          Get-Content 'repro-out/SHA256.txt'
+          Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value @("### Installer SHA-256 (${{ matrix.variant }} leg ${{ matrix.leg }})", '```', (Get-Content 'repro-out/SHA256.txt'), '```')
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: repro-${{ matrix.variant }}-${{ matrix.leg }}
+          path: repro-out/
+          if-no-files-found: error
+          retention-days: 14
+
+  repro-compare:
+    name: repro compare (installer and app.exe)
+    needs: repro-build
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    env:
+      # REPRO_ENFORCE=true enforces only app.exe of the default variant, not the installer.
+      # `true` makes a non-identical app.exe in the DEFAULT (shipping) variant fail the run.
+      # Currently `false`: measured, the default build differs in 20 bytes (PE timestamp + PDB GUID), which /Brepro removes.
+      # Flip to `true` once the release build passes /Brepro (for example in .cargo/config.toml, owner: T1/captain).
+      REPRO_ENFORCE: 'false'
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: repro-*
+          path: repro
+      - name: Compare the builds
+        run: |
+          set -u
+          fail=0
+          {
+            echo '### Reproducible build: two CI builds of the same commit, per variant'
+            echo "commit ${GITHUB_SHA}. default = shipping flags; brepro = plus linker flag /Brepro."
+            echo ''
+            echo '| variant | file | build A SHA-256 | build B SHA-256 | result |'
+            echo '| --- | --- | --- | --- | --- |'
+          } >> "$GITHUB_STEP_SUMMARY"
+          for v in default brepro; do
+            A=repro/repro-$v-a; B=repro/repro-$v-b
+            echo "=== variant $v"; cat $A/SHA256.txt $B/SHA256.txt
+            for f in installer.exe app.exe; do
+              for d in $A $B; do
+                [ -f "$d/$f" ] || { echo "::error::missing $d/$f"; exit 1; }
+              done
+              a="$(sha256sum $A/$f | cut -d' ' -f1)"; b="$(sha256sum $B/$f | cut -d' ' -f1)"
+              for h in "$a" "$b"; do
+                printf '%s' "$h" | grep -Eq '^[0-9a-f]{64}$' || { echo "::error::bad SHA-256 for $v $f: '$h'"; exit 1; }
+              done
+              if [ "$a" = "$b" ]; then r='IDENTICAL'; else r='DIFFERENT'; fi
+              echo "| $v | $f | \`${a:0:16}...\` | \`${b:0:16}...\` | $r |" >> "$GITHUB_STEP_SUMMARY"
+              echo "$v $f: $r"
+              if [ "$r" = DIFFERENT ]; then
+                n="$(cmp -l $A/$f $B/$f 2>/dev/null | wc -l)"
+                echo "  differs in $n bytes (sizes: $(stat -c %s $A/$f) vs $(stat -c %s $B/$f))"
+                cmp -l $A/$f $B/$f 2>/dev/null | head -12 | awk '{printf "    0x%x: %s vs %s (octal)\n", $1, $2, $3}'
+                echo "- $v $f: $n bytes differ (sizes $(stat -c %s $A/$f) vs $(stat -c %s $B/$f))" >> "$GITHUB_STEP_SUMMARY"
+              fi
+              if [ "$v" = default ] && [ "$f" = app.exe ] && [ "$r" = DIFFERENT ]; then
+                if [ "$REPRO_ENFORCE" = true ]; then fail=1; else echo "::warning title=app.exe not bit-reproducible (default build)::two builds of the same commit differ; see summary. Not enforced yet."; fi
+              fi
+              if [ "$v" = default ] && [ "$f" = installer.exe ] && [ "$r" = DIFFERENT ]; then echo "::warning title=installer not bit-reproducible (default build)::the two NSIS installers differ; see summary"; fi
+            done
+          done
+          if [ "$fail" = 1 ]; then echo "::error title=app.exe not reproducible::two builds of the same commit produced different app.exe"; exit 1; fi

@@ -1,0 +1,10 @@
+{
+  "_generated": "by scripts/apply-brand.mjs from brand/brand.json; do not edit",
+  "name": "EXPLAINO",
+  "display_he": "אקספליינו",
+  "description_en": "Explains any text or window on your screen, in your language and level.",
+  "description_he": "מסביר כל טקסט או חלון במסך, בשפה וברמה שלך.",
+  "publisher": "TBD",
+  "domain": "TBD",
+  "copyright_holder": "TBD"
+}

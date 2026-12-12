@@ -1,0 +1,83 @@
+<script lang="ts">
+  // Mini menu: one glass card with the quick actions. Keyboard, focus and close rules are in keyboard.ts.
+  import { onMount, tick } from "svelte";
+  import { MENU_ACTIONS, type MenuAction, type MenuIpc } from "./ipc";
+  import { keyIntent } from "./keyboard";
+  import { createMenuGate, type MenuResult } from "./menu-state";
+
+  let {
+    labels,
+    ipc,
+    mock = false,
+  }: { labels: Record<string, string>; ipc: MenuIpc; mock?: boolean } = $props();
+
+  let focused = $state(0);
+  let chosen = $state<MenuResult>("");
+  let buttons: HTMLButtonElement[] = [];
+  // The gate is created once per mount; ipc is a fixed prop for the life of the page.
+  // svelte-ignore state_referenced_locally
+  const gate = createMenuGate(ipc, (result) => (chosen = result));
+
+  async function focusItem(index: number): Promise<void> {
+    focused = index;
+    await tick();
+    buttons[index]?.focus();
+  }
+
+  function choose(action: MenuAction): Promise<void> {
+    return gate.choose(action);
+  }
+
+  function dismiss(): Promise<void> {
+    return gate.dismiss();
+  }
+
+  function onKeydown(event: KeyboardEvent): void {
+    const intent = keyIntent(event, focused, MENU_ACTIONS.length);
+    if (intent.kind === "none") return;
+    event.preventDefault();
+    if (intent.kind === "move") void focusItem(intent.index);
+    else if (intent.kind === "choose") void choose(MENU_ACTIONS[intent.index] as MenuAction);
+    else void dismiss();
+  }
+
+  // Close when the menu loses focus. A focus move between items stays inside the menu.
+  function onFocusout(event: FocusEvent): void {
+    const container = event.currentTarget as HTMLElement;
+    const next = event.relatedTarget as Node | null;
+    if (next && container.contains(next)) return;
+    void dismiss();
+  }
+
+  onMount(() => {
+    void focusItem(0);
+  });
+</script>
+
+<main class="glass" data-mock={mock ? "1" : "0"} data-chosen={chosen}>
+  <div
+    class="menu-list glass-card"
+    role="menu"
+    tabindex="-1"
+    aria-label={labels.aria}
+    onkeydown={onKeydown}
+    onfocusout={onFocusout}
+  >
+    {#each MENU_ACTIONS as action, index (action)}
+      <div role="none">
+        <button
+          bind:this={buttons[index]}
+          class="glass-button"
+          type="button"
+          role="menuitem"
+          tabindex={index === focused ? 0 : -1}
+          data-action={action}
+          onclick={() => void choose(action)}
+        >
+          <span class="menu-number">{index + 1}</span>
+          <span>{labels[action]}</span>
+        </button>
+      </div>
+    {/each}
+  </div>
+</main>

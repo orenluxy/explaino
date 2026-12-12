@@ -1,0 +1,18 @@
+[package]
+name = "netguard"
+description = "Outbound host allowlist and CSP connect-src generation; owns netguard/declaration.json. Owner: S10."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[features]
+# The Microsoft Store build compiles with `--features store`: entries whose channel is
+# `direct` (the update host) are then inactive and denied.
+store = []
+
+[dependencies]
+serde = { version = "=1.0.230", features = ["derive"] }
+serde_json = "=1.0.157"
+thiserror = "=2.0.21"

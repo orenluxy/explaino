@@ -1,0 +1,5 @@
+Example template. Written to brand/generated/example.txt by scripts/apply-brand.mjs.
+Name: EXPLAINO
+Hebrew name: אקספליינו
+XML-safe description: Explains any text or window on your screen, in your language and level.
+Publisher: TBD

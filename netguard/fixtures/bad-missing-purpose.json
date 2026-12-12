@@ -1,0 +1,216 @@
+{
+  "version": 1,
+  "entries": [
+    {
+      "id": "anthropic-api",
+      "host": "api.anthropic.com",
+      "provider": "anthropic",
+      "channel": "both",
+      "host_verified": false,
+      "data_sent": {
+        "he": "טקסט השאלה שלך, הטקסט המסומן, צילום המסך של החלון הגלוי (אחרי טשטוש סיסמאות וסודות), כותרת החלון, שם התוכנה, כתובת העמוד אם ידועה, ההגדרות שבחרת (שפה, רמה, עומק), והערה על עצמך אם כתבת כזו. מפתח ה-API נשלח בכותרת הבקשה.",
+        "en": "Your question text, the selected text, the screenshot of the visible window (after password and secret blurring), the window title, the app name, the page address if known, your chosen settings (language, level, depth) and the about-me note if you wrote one. The API key travels in the request header."
+      },
+      "when": {
+        "he": "רק כשאתה לוחץ על קיצור המקשים ושואל שאלה.",
+        "en": "Only when you press the hotkey and ask a question."
+      },
+      "how_to_switch_off": {
+        "he": "בחר ספק אחר בהגדרות, או מחק את מפתח Anthropic. בלי מפתח האפליקציה לא פונה לכתובת הזו.",
+        "en": "Choose another provider in Settings, or delete the Anthropic key. With no key the app never contacts this address."
+      }
+    },
+    {
+      "id": "openai-api",
+      "host": "api.openai.com",
+      "provider": "openai",
+      "channel": "both",
+      "host_verified": false,
+      "purpose": {
+        "he": "שליחת השאלה שלך אל OpenAI וקבלת ההסבר חזרה. רק אם בחרת במפתח OpenAI.",
+        "en": "Sends your question to OpenAI and gets the explanation back. Only if you chose an OpenAI key."
+      },
+      "data_sent": {
+        "he": "טקסט השאלה שלך, הטקסט המסומן, צילום המסך של החלון הגלוי (אחרי טשטוש סיסמאות וסודות), כותרת החלון, שם התוכנה, כתובת העמוד אם ידועה, ההגדרות שבחרת והערה על עצמך אם כתבת כזו. הבקשה מסומנת store:false (בקשה לא לשמור). מפתח ה-API נשלח בכותרת הבקשה.",
+        "en": "Your question text, the selected text, the screenshot of the visible window (after password and secret blurring), the window title, the app name, the page address if known, your chosen settings and the about-me note if you wrote one. The request carries store:false (a request not to keep it). The API key travels in the request header."
+      },
+      "when": {
+        "he": "רק כשאתה לוחץ על קיצור המקשים ושואל שאלה.",
+        "en": "Only when you press the hotkey and ask a question."
+      },
+      "how_to_switch_off": {
+        "he": "בחר ספק אחר בהגדרות, או מחק את מפתח OpenAI.",
+        "en": "Choose another provider in Settings, or delete the OpenAI key."
+      }
+    },
+    {
+      "id": "google-gemini-api",
+      "host": "generativelanguage.googleapis.com",
+      "provider": "google",
+      "channel": "both",
+      "host_verified": false,
+      "purpose": {
+        "he": "שליחת השאלה שלך אל Gemini של Google וקבלת ההסבר חזרה. רק אם בחרת במפתח Google. במפתח החינמי Google עשויה להשתמש בנתונים לאימון.",
+        "en": "Sends your question to Google's Gemini and gets the explanation back. Only if you chose a Google key. On the free key Google may use the data for training."
+      },
+      "data_sent": {
+        "he": "טקסט השאלה שלך, הטקסט המסומן, צילום המסך של החלון הגלוי (אחרי טשטוש סיסמאות וסודות), כותרת החלון, שם התוכנה, כתובת העמוד אם ידועה, ההגדרות שבחרת והערה על עצמך אם כתבת כזו. מפתח ה-API נשלח בכותרת הבקשה.",
+        "en": "Your question text, the selected text, the screenshot of the visible window (after password and secret blurring), the window title, the app name, the page address if known, your chosen settings and the about-me note if you wrote one. The API key travels in the request header."
+      },
+      "when": {
+        "he": "רק כשאתה לוחץ על קיצור המקשים ושואל שאלה. עם מפתח חינמי האפליקציה שואלת אישור פעם אחת בכל הפעלה.",
+        "en": "Only when you press the hotkey and ask a question. With a free key the app asks once per run before sending a screenshot."
+      },
+      "how_to_switch_off": {
+        "he": "בחר ספק אחר בהגדרות, או מחק את מפתח Google.",
+        "en": "Choose another provider in Settings, or delete the Google key."
+      }
+    },
+    {
+      "id": "deepseek-api",
+      "host": "api.deepseek.com",
+      "provider": "deepseek",
+      "channel": "both",
+      "host_verified": false,
+      "purpose": {
+        "he": "שליחת השאלה שלך אל DeepSeek וקבלת ההסבר חזרה. כבוי כברירת מחדל. המדיניות של DeepSeek כוללת אימון על נתונים ושמירה בסין.",
+        "en": "Sends your question to DeepSeek and gets the explanation back. Off by default. DeepSeek's policy includes training on data and storage in China."
+      },
+      "data_sent": {
+        "he": "טקסט השאלה שלך, הטקסט המסומן, צילום המסך של החלון הגלוי (אחרי טשטוש סיסמאות וסודות, ורק אם המודל תומך בתמונות), כותרת החלון, שם התוכנה, כתובת העמוד אם ידועה, ההגדרות שבחרת והערה על עצמך אם כתבת כזו. מפתח ה-API נשלח בכותרת הבקשה.",
+        "en": "Your question text, the selected text, the screenshot of the visible window (after password and secret blurring, and only if the model supports images), the window title, the app name, the page address if known, your chosen settings and the about-me note if you wrote one. The API key travels in the request header."
+      },
+      "when": {
+        "he": "רק כשאתה לוחץ על קיצור המקשים ושואל שאלה. האפליקציה שואלת אישור פעם אחת בכל הפעלה.",
+        "en": "Only when you press the hotkey and ask a question. The app asks once per run before sending a screenshot."
+      },
+      "how_to_switch_off": {
+        "he": "אל תבחר ב-DeepSeek (הוא כבוי כברירת מחדל), או מחק את מפתח DeepSeek.",
+        "en": "Do not choose DeepSeek (it is off by default), or delete the DeepSeek key."
+      }
+    },
+    {
+      "id": "openrouter-api",
+      "host": "openrouter.ai",
+      "provider": "openrouter",
+      "channel": "both",
+      "host_verified": false,
+      "purpose": {
+        "he": "שליחת השאלה שלך אל OpenRouter, שמעביר אותה למודל שבחרת, וקבלת ההסבר חזרה. משמש גם להחלפת קוד ההתחברות במפתח אחרי ההתחברות בדפדפן. הבקשות מסומנות data_collection:deny.",
+        "en": "Sends your question to OpenRouter, which forwards it to the model you chose, and gets the explanation back. Also used to swap the sign-in code for a key after you sign in in your browser. Requests carry data_collection:deny."
+      },
+      "data_sent": {
+        "he": "טקסט השאלה שלך, הטקסט המסומן, צילום המסך של החלון הגלוי (אחרי טשטוש סיסמאות וסודות), כותרת החלון, שם התוכנה, כתובת העמוד אם ידועה, ההגדרות שבחרת והערה על עצמך אם כתבת כזו. בהחלפת הקוד: הקוד החד-פעמי ואימות PKCE בלבד. המפתח נשלח בכותרת הבקשה.",
+        "en": "Your question text, the selected text, the screenshot of the visible window (after password and secret blurring), the window title, the app name, the page address if known, your chosen settings and the about-me note if you wrote one. In the code swap: the one-time code and the PKCE verifier only. The key travels in the request header."
+      },
+      "when": {
+        "he": "כשאתה שואל שאלה, ופעם אחת כשאתה מתחבר דרך OpenRouter.",
+        "en": "When you ask a question, and once when you sign in through OpenRouter."
+      },
+      "how_to_switch_off": {
+        "he": "בחר ספק אחר בהגדרות, או התנתק מ-OpenRouter (מוחק את המפתח).",
+        "en": "Choose another provider in Settings, or sign out of OpenRouter (this deletes the key)."
+      }
+    },
+    {
+      "id": "openrouter-oauth-loopback",
+      "host": "127.0.0.1",
+      "scheme": "http",
+      "ports": {
+        "min": 1024,
+        "max": 65535
+      },
+      "provider": "openrouter",
+      "channel": "both",
+      "host_verified": true,
+      "purpose": {
+        "he": "כתובת חזרה מקומית בלבד, בתוך המחשב שלך, שמקבלת את קוד ההתחברות מהדפדפן אחרי שהתחברת ל-OpenRouter. שום דבר לא יוצא מהמחשב.",
+        "en": "A local return address inside your own PC that receives the sign-in code from your browser after you sign in to OpenRouter. Nothing leaves the PC."
+      },
+      "data_sent": {
+        "he": "כלום. זו האפליקציה שמאזינה, לא שולחת. היא מקבלת בקשה אחת (הקוד החד-פעמי ו-state), סוגרת את ההאזנה, ופועלת רק על פורט זמני.",
+        "en": "Nothing. The app listens here; it does not send. It accepts one request (the one-time code and state), then closes, on an ephemeral port only."
+      },
+      "when": {
+        "he": "רק בזמן התחברות ל-OpenRouter, עד 3 דקות.",
+        "en": "Only during OpenRouter sign-in, for at most 3 minutes."
+      },
+      "how_to_switch_off": {
+        "he": "אל תתחבר דרך OpenRouter. השתמש במפתח ישיר של ספק אחר.",
+        "en": "Do not sign in through OpenRouter. Use a direct key from another provider."
+      }
+    },
+    {
+      "id": "chatgpt-sign-in",
+      "host": "TBD-chatgpt-signin-host",
+      "placeholder": true,
+      "provider": "chatgpt_sign_in",
+      "channel": "both",
+      "host_verified": false,
+      "purpose": {
+        "he": "שמור: התחברות עם ChatGPT. לא קיים בגרסה 1, אין מסך לכך, והכתובת טרם נקבעה. הרשומה קיימת כדי שכל ספק בקוד יהיה מוצהר.",
+        "en": "Reserved: sign in with ChatGPT. Not in version 1, no screen for it, and the address is not decided. The entry exists so every provider in the code is declared."
+      },
+      "data_sent": {
+        "he": "כלום בגרסה 1. כשהאפשרות תיבנה ההצהרה הזו תעודכן לפני השחרור.",
+        "en": "Nothing in version 1. This declaration is updated before release of the feature."
+      },
+      "when": {
+        "he": "אף פעם בגרסה 1.",
+        "en": "Never in version 1."
+      },
+      "how_to_switch_off": {
+        "he": "אין מה לכבות: האפשרות לא קיימת.",
+        "en": "Nothing to switch off: the option does not exist."
+      }
+    },
+    {
+      "id": "update-check",
+      "host": "TBD-update-host",
+      "placeholder": true,
+      "provider": null,
+      "channel": "direct",
+      "host_verified": false,
+      "purpose": {
+        "he": "בדיקת עדכון: קריאה אחת לקובץ סטטי וחתום שמכריז על הגרסה האחרונה, והורדת ההתקנה החתומה. קיים רק בגרסת ההורדה הישירה; גרסת Microsoft Store מתעדכנת דרך החנות והכתובת הזו לא נכללת בה.",
+        "en": "Update check: one request for a static signed file that announces the latest version, and the download of the signed installer. Exists only in the direct-download build; the Microsoft Store build updates through the Store and does not include this address."
+      },
+      "data_sent": {
+        "he": "כלום חוץ מבקשת גרסה. אין מזהה, אין תוכן, אין מזהה התקנה. השרת רואה כתובת IP וסוג הלקוח, כמו כל אתר.",
+        "en": "Nothing but a version request. No identifier, no content, no install id. The server sees an IP address and the client type, like any website."
+      },
+      "when": {
+        "he": "בהפעלת האפליקציה וכל כ-12 שעות.",
+        "en": "At app start and about every 12 hours."
+      },
+      "how_to_switch_off": {
+        "he": "הגדרות, אודות: כבה עדכון אוטומטי. (הכתובת טרם נקבעה: ממתין לדומיין.)",
+        "en": "Settings, About: switch off automatic updates. (Address not decided yet: waiting for the domain.)"
+      }
+    },
+    {
+      "id": "alive-ping",
+      "host": "TBD-alive-host",
+      "placeholder": true,
+      "provider": null,
+      "channel": "both",
+      "host_verified": false,
+      "purpose": {
+        "he": "ספירת משתמשים אנונימית: פעם ביום האפליקציה מודיעה שהיא פעילה, כדי שנדע בערך כמה אנשים משתמשים.",
+        "en": "Anonymous user count: once a day the app says it is alive, so we know roughly how many people use it."
+      },
+      "data_sent": {
+        "he": "POST אחד עם בדיוק ארבעה שדות JSON: install_id (מספר אקראי של 128 ביט שנוצר במחשב, לא קשור לחומרה או למשתמש), app_version (גרסת האפליקציה), os_build_major (גרסת Windows הראשית), ui_language (שפת הממשק). בלי שם, מייל, תוכן, חלון או ספק. השרת רואה כתובת IP באופן זמני ואינו שומר אותה.",
+        "en": "One POST with exactly four JSON fields: install_id (a random 128-bit number made on the PC, not tied to hardware or user), app_version (the app version), os_build_major (the main Windows version), ui_language (the interface language). No name, email, content, window or provider. The server sees an IP address transiently and does not store it."
+      },
+      "when": {
+        "he": "לכל היותר פעם ביום.",
+        "en": "At most once a day."
+      },
+      "how_to_switch_off": {
+        "he": "הגדרות, פרטיות: כבה 'ספירת משתמשים אנונימית' (גם בקסם ההפעלה הראשון). מחיקת כל הנתונים מוחקת את המספר האקראי. (הכתובת טרם נקבעה: ממתין לדומיין.)",
+        "en": "Settings, Privacy: switch off 'anonymous user count' (also in the first-run wizard). Delete-everything erases the random number. (Address not decided yet: waiting for the domain.)"
+      }
+    }
+  ]
+}

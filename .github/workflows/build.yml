@@ -1,0 +1,297 @@
+# Build and verify. Owner: task T1. Every third-party action is pinned by full commit SHA (PLAN section 4 item 9);
+# scripts/ci/check-pins.mjs enforces it in the `pins` job.
+name: build
+
+on:
+  push:
+    branches: [main, 'lane/**']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # Exact toolchain. RUSTUP_TOOLCHAIN overrides rust-toolchain.toml (which still says "stable"); keep both equal.
+  RUST_VERSION: '1.100.1'
+  RUSTUP_TOOLCHAIN: '1.100.1'
+  # tauri-cli 2.13.0 matches `tauri 2.13.0` in Cargo.lock and needs rustc >= 1.92.
+  TAURI_CLI_VERSION: '2.13.0'
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: '0'
+
+jobs:
+  # Supply-chain gate. Separate job: a bad pin shows here and does not hide the build results.
+  pins:
+    name: action pins
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Every uses is a 40-hex SHA, no PIN_ME placeholder
+        run: node scripts/ci/check-pins.mjs
+      - name: Self-test the checker (must pass on good, must fail on bad)
+        run: |
+          node scripts/ci/check-pins.mjs scripts/ci/fixtures/pins-good
+          for f in scripts/ci/fixtures/pins-bad/*.yml; do
+            rc=0; node scripts/ci/check-pins.mjs "$f" > /dev/null || rc=$?
+            if [ "$rc" != 1 ]; then echo "::error::check-pins returned $rc (want 1) for bad fixture $f"; exit 1; fi
+            echo "bad fixture rejected: $f"
+          done
+          mkdir -p "$RUNNER_TEMP/empty"
+          rc=0; node scripts/ci/check-pins.mjs "$RUNNER_TEMP/empty" > /dev/null || rc=$?
+          if [ "$rc" != 2 ]; then echo "::error::check-pins returned $rc (want 2) for an empty dir"; exit 1; fi
+
+  linux:
+    name: linux (check, test, gates)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install pinned Rust toolchain
+        run: |
+          rustup toolchain install "$RUST_VERSION" --profile minimal --no-self-update
+          rustc --version
+          cargo --version
+          want="$RUST_VERSION"; have="$(sed -n 's/^channel *= *"\(.*\)"/\1/p' rust-toolchain.toml)"
+          [ "$have" = "$want" ] || echo "::warning file=rust-toolchain.toml::channel is '$have', CI pins '$want'. Set channel = \"$want\" so local and CI match."
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22'
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: cargo-${{ runner.os }}-${{ env.RUST_VERSION }}-${{ hashFiles('**/Cargo.lock') }}
+          restore-keys: |
+            cargo-${{ runner.os }}-${{ env.RUST_VERSION }}-
+      - name: Install UI dependencies
+        run: npm ci
+      - name: scripts/check-all.sh (cargo check + test, CSP, brand gates)
+        run: bash scripts/check-all.sh
+
+  windows:
+    name: windows (check, test)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install pinned Rust toolchain
+        shell: bash
+        run: |
+          rustup toolchain install "$RUST_VERSION" --profile minimal --no-self-update
+          rustc --version
+          cargo --version
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: cargo-${{ runner.os }}-${{ env.RUST_VERSION }}-${{ hashFiles('**/Cargo.lock') }}
+          restore-keys: |
+            cargo-${{ runner.os }}-${{ env.RUST_VERSION }}-
+      # tauri::generate_context! reads frontendDist (dist/ui) at compile time: build the UI first.
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22'
+      - name: Build UI (frontendDist needed by src-tauri)
+        shell: bash
+        run: |
+          npm ci
+          npm run build
+      # First real compile of src-tauri (Tauri + WebView2 crates). Log kept; failures become annotations + summary.
+      - name: cargo check --workspace --locked
+        shell: bash
+        run: |
+          echo "::group::cargo check (full log)"
+          set +e
+          cargo check --workspace --all-targets --locked --color never 2>&1 | tee "$RUNNER_TEMP/check.log"
+          rc=${PIPESTATUS[0]}
+          echo "::endgroup::"
+          exit $rc
+      - name: Summarize cargo check failure
+        if: failure()
+        shell: bash
+        run: |
+          [ -f "$RUNNER_TEMP/check.log" ] || { echo "no check.log"; exit 0; }
+          node scripts/ci/cargo-log-summary.mjs "$RUNNER_TEMP/check.log" "cargo check (windows)" || true
+      - name: cargo test --workspace --locked (includes Windows-only tests)
+        id: test
+        shell: bash
+        run: |
+          echo "::group::cargo test (full log)"
+          set +e
+          cargo test --workspace --locked --color never 2>&1 | tee "$RUNNER_TEMP/test.log"
+          rc=${PIPESTATUS[0]}
+          echo "::endgroup::"
+          exit $rc
+      - name: Summarize cargo test failure
+        if: failure() && steps.test.conclusion == 'failure'
+        shell: bash
+        run: |
+          [ -f "$RUNNER_TEMP/test.log" ] || { echo "no test.log (cargo test did not run)"; exit 0; }
+          node scripts/ci/cargo-log-summary.mjs "$RUNNER_TEMP/test.log" "cargo test (windows)" || true
+
+  # Windows desktop end-to-end tests (T7 capture Notepad, T8 UIA selection + clipboard). They open real windows on the
+  # runner's interactive desktop, so they are `#[ignore]` and need an env var. Separate job: a failure here must not hide
+  # the normal windows result, and each step reports on its own.
+  windows-e2e:
+    name: windows e2e (capture T7, T8)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install pinned Rust toolchain
+        shell: bash
+        run: |
+          rustup toolchain install "$RUST_VERSION" --profile minimal --no-self-update
+          rustc --version
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: cargo-e2e-${{ runner.os }}-${{ env.RUST_VERSION }}-${{ hashFiles('**/Cargo.lock') }}
+          restore-keys: |
+            cargo-e2e-${{ runner.os }}-${{ env.RUST_VERSION }}-
+      - name: T7 capture Notepad (ignored test)
+        id: t7
+        shell: bash
+        env:
+          CAPTURE_WIN_E2E: '1'
+        run: cargo test --locked -p capture --test t7_windows_notepad -- --ignored --nocapture --test-threads=1
+      - name: T8 UIA selection + clipboard (ignored tests)
+        id: t8
+        if: always()
+        shell: bash
+        env:
+          T8_E2E: '1'
+        run: cargo test --locked -p capture --test t8_windows_e2e -- --ignored --nocapture --test-threads=1
+      # Needs Edge + network; informational only until we know it is stable on the runner.
+      - name: T8 Edge URL test (optional, informational)
+        if: always()
+        continue-on-error: true
+        shell: bash
+        env:
+          T8_E2E: '1'
+          T8_E2E_BROWSER: '1'
+        run: cargo test --locked -p capture --test t8_windows_e2e -- --ignored --nocapture --test-threads=1 browser
+
+  # NSIS installer. Stays green and does nothing until the UI build exists (package.json from task UI0).
+  # (`hashFiles` is not allowed in a job-level `if` and needs a checkout, so the gate is the `ui` step output.)
+  bundle:
+    name: bundle (NSIS installer + install smoke)
+    needs: windows
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Are the bundle inputs present?
+        id: ui
+        shell: bash
+        run: |
+          conf=src-tauri/tauri.conf.json
+          pkg=false; [ -f package.json ] && pkg=true
+          dist=$(node -e 'const fs=require("fs"),p=require("path");try{const c=JSON.parse(fs.readFileSync(process.argv[1],"utf8"));const d=c.build&&c.build.frontendDist;console.log(d&&!/^[a-z]+:\/\//i.test(d)&&fs.existsSync(p.resolve(p.dirname(process.argv[1]),d))?"true":"false")}catch(e){console.log("false")}' "$conf" 2>/dev/null || echo false)
+          echo "tauri.conf.json: $([ -f "$conf" ] && echo yes || echo no); root package.json: $pkg; frontendDist folder exists: $dist"
+          echo "package=$pkg" >> "$GITHUB_OUTPUT"
+          if [ -f "$conf" ] && { [ "$pkg" = true ] || [ "$dist" = true ]; }; then
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "present=false" >> "$GITHUB_OUTPUT"
+            echo "::warning title=bundle SKIPPED::No NSIS installer was built or tested: need src-tauri/tauri.conf.json and (package.json at root or an existing frontendDist). This green job proves nothing about the installer."
+            echo "### bundle SKIPPED: no installer was built or tested" >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - name: Install pinned Rust toolchain
+        if: steps.ui.outputs.present == 'true'
+        shell: bash
+        run: rustup toolchain install "$RUST_VERSION" --profile minimal --no-self-update
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        if: steps.ui.outputs.present == 'true'
+        with:
+          node-version: '22'
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: steps.ui.outputs.present == 'true'
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: cargo-bundle-${{ runner.os }}-${{ env.RUST_VERSION }}-${{ hashFiles('**/Cargo.lock') }}
+          restore-keys: |
+            cargo-bundle-${{ runner.os }}-${{ env.RUST_VERSION }}-
+      # cargo install, not npm @tauri-apps/cli: the version lives in this file and is independent of the UI
+      # lockfile that UI0 owns; --locked uses the CLI's own lockfile. Cost: a few minutes of compile, cached below.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: clicache
+        if: steps.ui.outputs.present == 'true'
+        with:
+          path: ~/.cargo/bin/cargo-tauri.exe
+          key: tauri-cli-${{ runner.os }}-${{ env.TAURI_CLI_VERSION }}-rust${{ env.RUST_VERSION }}
+      - name: Install tauri-cli (pinned, --locked)
+        if: steps.ui.outputs.present == 'true' && steps.clicache.outputs.cache-hit != 'true'
+        shell: bash
+        run: cargo install tauri-cli --version "$TAURI_CLI_VERSION" --locked
+      - name: Check tauri-cli version
+        if: steps.ui.outputs.present == 'true'
+        shell: bash
+        run: |
+          v="$(cargo tauri --version)"; echo "$v"
+          [ "${v##* }" = "$TAURI_CLI_VERSION" ] || { echo "::error::expected tauri-cli exactly $TAURI_CLI_VERSION, got: $v"; exit 1; }
+      - name: Install UI dependencies
+        if: steps.ui.outputs.present == 'true' && steps.ui.outputs.package == 'true'
+        shell: bash
+        run: npm ci
+      - name: Build NSIS installer
+        id: build
+        if: steps.ui.outputs.present == 'true'
+        shell: pwsh
+        run: |
+          # bundle.active is false in tauri.conf.json until task I1; force it on for this run only.
+          $cfg = Join-Path $env:RUNNER_TEMP 'tauri-ci.json'
+          Set-Content -LiteralPath $cfg -Value '{"bundle":{"active":true}}' -Encoding ascii
+          $env:SOURCE_DATE_EPOCH = (git log -1 --format=%ct)
+          cargo tauri build --bundles nsis --config $cfg -- --locked
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $exe = @(Get-ChildItem -Path 'target/release/bundle/nsis' -Filter *.exe -File -ErrorAction SilentlyContinue)
+          if ($exe.Count -ne 1) { Write-Host "::error::expected exactly one NSIS .exe, found $($exe.Count)"; exit 1 }
+          $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $exe[0].FullName).Hash.ToLower()
+          Write-Host "SHA-256  $hash  $($exe[0].Name)  ($($exe[0].Length) bytes)"
+          "$hash  $($exe[0].Name)" | Set-Content -LiteralPath "$($exe[0].FullName).sha256" -Encoding ascii
+          Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value @("### Installer", $exe[0].Name, "SHA-256: $hash")
+          "installer=$($exe[0].FullName)" | Add-Content -Path $env:GITHUB_OUTPUT
+      - name: Release executables carry no updater test endpoint
+        if: steps.ui.outputs.present == 'true'
+        shell: bash
+        run: |
+          args=(); for f in target/release/*.exe; do [ -f "$f" ] && args+=(--binary "$f"); done
+          [ "${#args[@]}" -gt 0 ] || { echo "::error::no release executable found"; exit 1; }
+          bash scripts/ci/check-no-test-endpoint.sh --no-cargo "${args[@]}"
+      - name: Install smoke (silent install, launch, uninstall, no leftovers)
+        if: steps.ui.outputs.present == 'true'
+        shell: pwsh
+        env:
+          INSTALLER: ${{ steps.build.outputs.installer }}
+        run: ./scripts/ci/install-smoke.ps1 -Installer $env:INSTALLER
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        with:
+          name: nsis-installer-${{ github.sha }}
+          path: |
+            target/release/bundle/nsis/*.exe
+            target/release/bundle/nsis/*.sha256
+          if-no-files-found: error
+          retention-days: 14

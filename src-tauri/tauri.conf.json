@@ -1,0 +1,129 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "EXPLAINO",
+  "version": "0.0.0",
+  "identifier": "app.explaino.desktop",
+  "build": {
+    "frontendDist": "../dist/ui",
+    "beforeBuildCommand": "npm run build",
+    "beforeDevCommand": "npm run build"
+  },
+  "app": {
+    "withGlobalTauri": false,
+    "windows": [
+      {
+        "label": "popup",
+        "url": "popup/index.html",
+        "title": "",
+        "width": 420,
+        "height": 260,
+        "visible": false,
+        "transparent": true,
+        "decorations": false,
+        "alwaysOnTop": true,
+        "skipTaskbar": true,
+        "focus": false,
+        "shadow": true
+      },
+      {
+        "label": "menu",
+        "url": "menu/index.html",
+        "title": "",
+        "width": 220,
+        "height": 160,
+        "visible": false,
+        "transparent": true,
+        "decorations": false,
+        "alwaysOnTop": true,
+        "skipTaskbar": true,
+        "focus": false,
+        "shadow": true
+      },
+      {
+        "label": "settings",
+        "url": "settings/index.html",
+        "title": "",
+        "width": 760,
+        "height": 560,
+        "visible": false,
+        "transparent": true,
+        "decorations": false,
+        "shadow": true
+      },
+      {
+        "label": "selftest",
+        "url": "selftest/index.html",
+        "title": "",
+        "width": 640,
+        "height": 520,
+        "visible": false,
+        "transparent": true,
+        "decorations": false,
+        "shadow": true
+      },
+      {
+        "label": "preview",
+        "url": "preview/index.html",
+        "title": "",
+        "width": 640,
+        "height": 480,
+        "visible": false,
+        "transparent": true,
+        "decorations": false,
+        "alwaysOnTop": true,
+        "shadow": true
+      },
+      {
+        "label": "region",
+        "url": "region/index.html",
+        "title": "",
+        "width": 100,
+        "height": 100,
+        "visible": false,
+        "transparent": true,
+        "decorations": false,
+        "alwaysOnTop": true,
+        "skipTaskbar": true,
+        "shadow": false
+      },
+      {
+        "label": "wizard",
+        "url": "wizard/index.html",
+        "title": "",
+        "width": 640,
+        "height": 520,
+        "visible": false,
+        "transparent": true,
+        "decorations": false,
+        "shadow": true
+      }
+    ],
+    "security": {
+      "csp": "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src ipc: http://ipc.localhost; base-uri 'none'; form-action 'none'"
+    }
+  },
+  "bundle": {
+    "active": false,
+    "icon": [
+      "icons/32x32.png",
+      "icons/icon.ico"
+    ],
+    "copyright": "Copyright TBD",
+    "shortDescription": "Explains any text or window on your screen, in your language and level.",
+    "windows": {
+      "webviewInstallMode": {
+        "type": "embedBootstrapper",
+        "silent": true
+      },
+      "nsis": {
+        "installMode": "currentUser",
+        "languages": [
+          "English",
+          "Hebrew"
+        ],
+        "displayLanguageSelector": false,
+        "installerHooks": "installer-hooks.nsh"
+      }
+    }
+  }
+}

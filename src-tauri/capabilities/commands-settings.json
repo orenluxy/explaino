@@ -1,0 +1,25 @@
+{
+  "identifier": "commands-settings",
+  "description": "The app commands the settings page calls (ui/settings/ipc.ts) and no others. Checked by a test against that file.",
+  "windows": [
+    "settings"
+  ],
+  "permissions": [
+    "allow-settings-load",
+    "allow-settings-save",
+    "allow-languages-list",
+    "allow-hotkey-check",
+    "allow-providers-status",
+    "allow-provider-key-save",
+    "allow-provider-key-test",
+    "allow-provider-key-delete",
+    "allow-openrouter-sign-in",
+    "allow-capture-paused-get",
+    "allow-capture-paused-set",
+    "allow-alive-ping-preview",
+    "allow-delete-everything",
+    "allow-app-info",
+    "allow-open-selftest",
+    "allow-ui-ready"
+  ]
+}

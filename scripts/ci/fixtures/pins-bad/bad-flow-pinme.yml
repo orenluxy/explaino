@@ -1,0 +1,4 @@
+jobs:
+  a:
+    steps:
+      - {"uses": "actions/cache@PIN_ME_x"}

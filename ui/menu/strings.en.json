@@ -1,0 +1,10 @@
+{
+  "title": "Quick menu",
+  "aria": "Quick actions",
+  "explain": "Explain",
+  "translate": "Translate",
+  "summarize": "Summarize",
+  "draft_reply": "Draft a reply",
+  "mark_region": "Mark a region",
+  "close": "Close"
+}

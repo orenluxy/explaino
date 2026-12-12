@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<title>Theme test page (G1)</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="../theme.css">
+<link rel="stylesheet" href="./test.css">
+<script src="./test.js" defer></script>
+</head>
+<body>
+<header class="controls" aria-label="controls">
+  <span>theme:</span>
+  <button class="glass-button" type="button" data-set="theme=light">light</button>
+  <button class="glass-button" type="button" data-set="theme=dark">dark</button>
+  <button class="glass-button" type="button" data-set="theme=system">system</button>
+  <span>dir:</span>
+  <button class="glass-button" type="button" data-set="dir=rtl">rtl</button>
+  <button class="glass-button" type="button" data-set="dir=ltr">ltr</button>
+  <span>glass:</span>
+  <button class="glass-button" type="button" data-set="glass=full">full</button>
+  <button class="glass-button" type="button" data-set="glass=reduced">reduced</button>
+  <button class="glass-button" type="button" data-set="glass=off">off</button>
+  <button class="glass-button" type="button" data-set="noglass=1">no-glass class</button>
+  <span id="state" class="state"></span>
+</header>
+<main class="grid">
+  <section class="panel bg-white" aria-label="White">
+    <h2 class="panel-title">White</h2>
+    <div class="glass demo">
+      <h3 class="demo-h">הסבר על המסך</h3>
+      <p>זהו טקסט לדוגמה בעברית עם ציטוט <bdi>"Quarterly revenue (Q3) was 4.2M"</bdi> באמצע המשפט.</p>
+      <p class="text-muted">Muted line: טקסט משני, 12 מ"ג ו-<bdi>API v2</bdi>.</p>
+      <div class="strip strip--ok">מצב: מחובר. <bdi>Claude</bdi> ללא שמירת היסטוריה</div>
+      <div class="strip strip--warning">אזהרה: המסך כולל פרטים אישיים</div>
+      <div class="strip strip--danger">שגיאה: <span>המפתח אינו תקין</span></div>
+      <div class="glass-card">
+        <strong>כרטיס</strong> <span class="text-muted">בתוך משטח זכוכית, בלי טשטוש שני</span>
+        <div class="row">
+          <span class="chip">כיתה א׳</span>
+          <span class="chip chip--active">תיכון</span>
+          <span class="chip" aria-pressed="false">אוניברסיטה</span>
+        </div>
+      </div>
+      <input class="glass-input" type="text" placeholder="הקלד שאלה (placeholder)" aria-label="שאלה">
+      <input class="glass-input" type="text" value="ערך שגוי" aria-invalid="true" aria-label="שגוי">
+      <div class="row">
+        <button class="glass-button glass-button--primary" type="button">הסבר</button>
+        <button class="glass-button" type="button">ביטול</button>
+        <button class="glass-button glass-button--danger" type="button">מחק</button>
+        <button class="glass-button" type="button" disabled>מושבת</button>
+      </div>
+    </div>
+  </section>
+  <section class="panel bg-black" aria-label="Black">
+    <h2 class="panel-title">Black</h2>
+    <div class="glass demo">
+      <h3 class="demo-h">הסבר על המסך</h3>
+      <p>זהו טקסט לדוגמה בעברית עם ציטוט <bdi>"Quarterly revenue (Q3) was 4.2M"</bdi> באמצע המשפט.</p>
+      <p class="text-muted">Muted line: טקסט משני, 12 מ"ג ו-<bdi>API v2</bdi>.</p>
+      <div class="strip strip--ok">מצב: מחובר. <bdi>Claude</bdi> ללא שמירת היסטוריה</div>
+      <div class="strip strip--warning">אזהרה: המסך כולל פרטים אישיים</div>
+      <div class="strip strip--danger">שגיאה: <span>המפתח אינו תקין</span></div>
+      <div class="glass-card">
+        <strong>כרטיס</strong> <span class="text-muted">בתוך משטח זכוכית, בלי טשטוש שני</span>
+        <div class="row">
+          <span class="chip">כיתה א׳</span>
+          <span class="chip chip--active">תיכון</span>
+          <span class="chip" aria-pressed="false">אוניברסיטה</span>
+        </div>
+      </div>
+      <input class="glass-input" type="text" placeholder="הקלד שאלה (placeholder)" aria-label="שאלה">
+      <input class="glass-input" type="text" value="ערך שגוי" aria-invalid="true" aria-label="שגוי">
+      <div class="row">
+        <button class="glass-button glass-button--primary" type="button">הסבר</button>
+        <button class="glass-button" type="button">ביטול</button>
+        <button class="glass-button glass-button--danger" type="button">מחק</button>
+        <button class="glass-button" type="button" disabled>מושבת</button>
+      </div>
+    </div>
+  </section>
+  <section class="panel bg-busy" aria-label="Busy gradient">
+    <h2 class="panel-title">Busy gradient</h2>
+    <div class="glass demo">
+      <h3 class="demo-h">הסבר על המסך</h3>
+      <p>זהו טקסט לדוגמה בעברית עם ציטוט <bdi>"Quarterly revenue (Q3) was 4.2M"</bdi> באמצע המשפט.</p>
+      <p class="text-muted">Muted line: טקסט משני, 12 מ"ג ו-<bdi>API v2</bdi>.</p>
+      <div class="strip strip--ok">מצב: מחובר. <bdi>Claude</bdi> ללא שמירת היסטוריה</div>
+      <div class="strip strip--warning">אזהרה: המסך כולל פרטים אישיים</div>
+      <div class="strip strip--danger">שגיאה: <span>המפתח אינו תקין</span></div>
+      <div class="glass-card">
+        <strong>כרטיס</strong> <span class="text-muted">בתוך משטח זכוכית, בלי טשטוש שני</span>
+        <div class="row">
+          <span class="chip">כיתה א׳</span>
+          <span class="chip chip--active">תיכון</span>
+          <span class="chip" aria-pressed="false">אוניברסיטה</span>
+        </div>
+      </div>
+      <input class="glass-input" type="text" placeholder="הקלד שאלה (placeholder)" aria-label="שאלה">
+      <input class="glass-input" type="text" value="ערך שגוי" aria-invalid="true" aria-label="שגוי">
+      <div class="row">
+        <button class="glass-button glass-button--primary" type="button">הסבר</button>
+        <button class="glass-button" type="button">ביטול</button>
+        <button class="glass-button glass-button--danger" type="button">מחק</button>
+        <button class="glass-button" type="button" disabled>מושבת</button>
+      </div>
+    </div>
+  </section>
+  <section class="panel bg-grey" aria-label="Mid grey">
+    <h2 class="panel-title">Mid grey</h2>
+    <div class="glass demo">
+      <h3 class="demo-h">הסבר על המסך</h3>
+      <p>זהו טקסט לדוגמה בעברית עם ציטוט <bdi>"Quarterly revenue (Q3) was 4.2M"</bdi> באמצע המשפט.</p>
+      <p class="text-muted">Muted line: טקסט משני, 12 מ"ג ו-<bdi>API v2</bdi>.</p>
+      <div class="strip strip--ok">מצב: מחובר. <bdi>Claude</bdi> ללא שמירת היסטוריה</div>
+      <div class="strip strip--warning">אזהרה: המסך כולל פרטים אישיים</div>
+      <div class="strip strip--danger">שגיאה: <span>המפתח אינו תקין</span></div>
+      <div class="glass-card">
+        <strong>כרטיס</strong> <span class="text-muted">בתוך משטח זכוכית, בלי טשטוש שני</span>
+        <div class="row">
+          <span class="chip">כיתה א׳</span>
+          <span class="chip chip--active">תיכון</span>
+          <span class="chip" aria-pressed="false">אוניברסיטה</span>
+        </div>
+      </div>
+      <input class="glass-input" type="text" placeholder="הקלד שאלה (placeholder)" aria-label="שאלה">
+      <input class="glass-input" type="text" value="ערך שגוי" aria-invalid="true" aria-label="שגוי">
+      <div class="row">
+        <button class="glass-button glass-button--primary" type="button">הסבר</button>
+        <button class="glass-button" type="button">ביטול</button>
+        <button class="glass-button glass-button--danger" type="button">מחק</button>
+        <button class="glass-button" type="button" disabled>מושבת</button>
+      </div>
+    </div>
+  </section>
+</main>
+<p class="note">OS backdrop blur (Mica/Acrylic) is not simulated here: only CSS backdrop-filter inside the page. URL: ?theme=light|dark|system&amp;dir=rtl|ltr&amp;glass=full|reduced|off&amp;noglass=1</p>
+</body>
+</html>

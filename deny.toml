@@ -1,0 +1,61 @@
+# Supply-chain policy (PLAN section 4 item 9, task S5). Read by cargo-deny in .github/workflows/audit.yml.
+# A change that loosens a rule needs a written reason in the commit message; do not add an exception to make CI pass.
+
+[graph]
+# All platforms: the shipped app is Windows-only, but Linux CI builds the pure crates and a dependency that
+# is only pulled in on another target is still reviewed here.
+all-features = true
+
+[advisories]
+# RustSec database. A vulnerability or yanked crate fails the run.
+# Unmaintained / unsound crates in the whole tree also fail; an exception goes into `ignore` with a reason.
+version = 2
+yanked = "deny"
+unmaintained = "all"
+ignore = []
+
+[licenses]
+version = 2
+# Allow-list. Anything not listed fails. No GPL / AGPL / LGPL-only / SSPL / unknown.
+# MPL-2.0 is file-level copyleft: allowed because it is only used unmodified (cssparser, selectors via tauri-utils).
+allow = [
+  "MIT",
+  "MIT-0",
+  "Apache-2.0",
+  "Apache-2.0 WITH LLVM-exception",
+  "BSD-3-Clause",
+  "ISC",
+  "Zlib",
+  "Unicode-3.0",
+  "Unlicense",
+  "CC0-1.0",
+  "CDLA-Permissive-2.0",
+  "MPL-2.0",
+  "0BSD",
+]
+confidence-threshold = 0.93
+
+[licenses.private]
+# Our own workspace crates carry `license = "UNLICENSED"` and publish = false.
+ignore = true
+
+[bans]
+# Duplicate versions are reported, not failed: Tauri pulls two majors of several crates. Tighten later.
+multiple-versions = "warn"
+wildcards = "deny"
+# Path dependencies between our own private workspace crates have no version; registry wildcards still fail.
+allow-wildcard-paths = true
+highlight = "all"
+deny = [
+  # TLS stack is rustls (ring). A native OpenSSL dependency would break the single static installer.
+  { name = "openssl" },
+  { name = "openssl-sys" },
+  { name = "native-tls" },
+]
+
+[sources]
+# Only crates.io. No git dependencies, no alternative registries.
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+allow-git = []

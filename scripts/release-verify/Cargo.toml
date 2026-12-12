@@ -1,0 +1,15 @@
+# Release check (task U2): proves that files made by the REAL `minisign` tool pass the client's own verifier
+# (crates/updater, task U1). Standalone package, not a member of the root workspace.
+# Needs crates/updater from U1 (the earlier stub has no verifier); release.yml skips this check while it is a stub.
+[package]
+name = "release-verify"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[workspace]
+
+[dependencies]
+updater = { path = "../../crates/updater" }
+netguard = { path = "../../crates/netguard" }
+semver = "=1.0.28"
