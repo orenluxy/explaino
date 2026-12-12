@@ -90,6 +90,7 @@ fn rt_paused_alive_info_languages() {
     assert!(a.is_string());
     let i = ok(&rig, "app_info", Value::Null);
     assert!(i["version"].is_string() && (i["updated_date"].is_string() || i["updated_date"].is_null()));
+    assert!(i["updates_available"].is_boolean(), "AppInfo.updates_available missing on the wire");
     let l = ok(&rig, "languages_list", Value::Null);
     let first = &l[0];
     for k in ["code", "english_name", "native_name", "dir"] {

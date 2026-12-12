@@ -1,6 +1,7 @@
 // Full in-memory fake of the settings backend for `?mock=1` (the browser and the tests).
 // Scenarios, comma separated in `?scenario=`: dropped (legacy key fields were dropped on load),
 // googlepaid (Google key tier is paid), failparts (languages/providers/paused/app_info reject), slowsave (settings_save takes 1 s), hangsave / hangcheck (settings_save / hotkey_check never answer), slowdelete (delete_everything takes 1 s), failcheck (hotkey_check rejects), keysavefail (provider_key_save rejects), corrupt (settings file was recovered), toolarge (every save answers ValueTooLarge(about_me)),
+// nostore (the build has no update client: the update switch is hidden),
 // conflict (hotkey_check reports a clash), dark / light (start with that appearance), nokeys (nothing saved), slow (every call waits 400 ms).
 // Keys typed into the fake are kept in a closure only and never returned.
 import languages from "../../crates/prompt/data/languages.json";
@@ -110,7 +111,7 @@ export function createSettingsMock(search: string): Invoke {
         settings = defaultSettings();
         return undefined;
       }
-      case "app_info": return { version: "0.1.0", updated_date: "2026-11-30" };
+      case "app_info": return { version: "0.1.0", updated_date: "2026-11-30", updates_available: !scenarios.has("nostore") };
       case "open_selftest": {
         const l = new URLSearchParams(search);
         globalThis.location.assign(`../selftest/index.html?${l.toString()}`);

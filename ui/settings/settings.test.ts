@@ -204,6 +204,15 @@ describe("automatic updates switch", () => {
     await inv("delete_everything");
     expect(((await inv("settings_load")) as { settings: { auto_update: boolean } }).settings.auto_update).toBe(true);
   });
+  it("is hidden when the build has no update client", async () => {
+    const about = readFileSync(join(dir, "sections/AboutSection.svelte"), "utf8");
+    expect(about).toMatch(/\{#if info\?\.updates_available\}\s*<Toggle id="ab-autoupdate"/);
+    expect(about).toMatch(/updates_available\}[\s\S]*autoupdate-off[\s\S]*\{\/if\}\s*\{\/if\}/);
+    expect(((await createSettingsMock("")("app_info")) as { updates_available: boolean }).updates_available).toBe(true);
+    expect(((await createSettingsMock("?scenario=nostore")("app_info")) as { updates_available: boolean }).updates_available).toBe(false);
+    const wire = readFileSync(join(dir, "../../crates/appcore/src/wire.rs"), "utf8");
+    expect(wire).toMatch(/pub updates_available: bool,/);
+  });
   it("has a labelled switch bound to the setting, with he and en text", () => {
     const about = readFileSync(join(dir, "sections/AboutSection.svelte"), "utf8");
     expect(about).toMatch(/<Toggle id="ab-autoupdate"[^>]*bind:checked=\{draft\.auto_update\}/);

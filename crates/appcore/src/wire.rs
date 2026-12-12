@@ -126,6 +126,8 @@ pub struct AppInfo {
     pub version: String,
     /// `YYYY-MM-DD` or null.
     pub updated_date: Option<String>,
+    /// False in a build without the update client (the Store build): the UI hides the update switch.
+    pub updates_available: bool,
 }
 
 // ------------------------------------------------------------------ popup

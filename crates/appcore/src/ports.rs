@@ -116,6 +116,10 @@ pub trait HostActions: Send + Sync {
     fn app_version(&self) -> String;
     /// `YYYY-MM-DD` of the last installed update.
     fn updated_date(&self) -> Option<String>;
+    /// True when this build contains the update client (false in the Store build).
+    fn updates_available(&self) -> bool {
+        true
+    }
 }
 
 /// A marked region comes back in physical virtual-screen pixels.

@@ -210,7 +210,7 @@ describe("load (finding 2)", () => {
     languagesList: async () => [{ code: "he", english_name: "Hebrew", native_name: "עברית", dir: "rtl" }],
     providersStatus: async () => [{ provider: "openai", has_key: true, signed_in: false }],
     capturePausedGet: async () => true,
-    appInfo: async () => ({ version: "1", updated_date: null }),
+    appInfo: async () => ({ version: "1", updated_date: null, updates_available: true }),
   });
   it("everything loads", async () => {
     const r = await loadScreen(good());

@@ -306,7 +306,7 @@ fn delete_everything_removes_the_updater_files_and_defers_the_webview_profile() 
     left.sort();
     assert_eq!(left, vec!["EBWebView", "foreign.txt", "wipe-pending.json"], "updater files gone, profile marked");
     // The next launch, before the webview: the profile goes, the foreign file stays, the marker is spent.
-    let o = settings::run_pending_wipe(d, &appcore::owned_names(), 1, std::time::Duration::ZERO);
+    let o = settings::run_pending_wipe(d, &appcore::owned_names(), std::time::Duration::ZERO, std::time::Duration::ZERO);
     assert_eq!(o.removed, vec!["EBWebView".to_string()]);
     let mut left: Vec<String> =
         std::fs::read_dir(d).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();

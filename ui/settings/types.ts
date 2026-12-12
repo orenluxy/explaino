@@ -88,4 +88,6 @@ export interface AppInfo {
   version: string;
   /** ISO date `YYYY-MM-DD` of the last installed update, or null when never updated. */
   updated_date: string | null;
+  /** False in a build without the update client (Store): the update switch is hidden. */
+  updates_available: boolean;
 }

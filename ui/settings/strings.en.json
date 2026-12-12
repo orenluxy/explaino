@@ -168,7 +168,7 @@
   "pr.alive.loading": "Loading the exact text...",
   "pr.alive.failed": "The exact text could not be loaded.",
   "pr.delete.title": "Delete everything",
-  "pr.delete.body": "Removes your history, your settings, your saved keys, the random number, the downloaded updates and the app's browser data from this PC. This cannot be undone.",
+  "pr.delete.body": "Removes your history, your settings, your saved keys, the random number, the downloaded updates and the app's browser data from this PC. Automatic updates go back to on. This cannot be undone.",
   "pr.delete.start": "Delete everything...",
   "pr.delete.type": "To confirm, type: {phrase}",
   "pr.delete.phrase": "DELETE",

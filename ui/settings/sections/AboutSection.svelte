@@ -25,8 +25,10 @@
     {/if}
   </p>
   <p class="se-hint text-muted">{t("ab.updates")}</p>
-  <Toggle id="ab-autoupdate" label={t("ab.autoupdate")} hint={t("ab.autoupdate.hint")} bind:checked={draft.auto_update} />
-  {#if !draft.auto_update}<p class="se-hint text-muted" data-testid="autoupdate-off">{t("ab.autoupdate.off")}</p>{/if}
+  {#if info?.updates_available}
+    <Toggle id="ab-autoupdate" label={t("ab.autoupdate")} hint={t("ab.autoupdate.hint")} bind:checked={draft.auto_update} />
+    {#if !draft.auto_update}<p class="se-hint text-muted" data-testid="autoupdate-off">{t("ab.autoupdate.off")}</p>{/if}
+  {/if}
   <div class="se-field">
     <span class="se-label">{t("ab.selftest")}</span>
     <p class="se-hint text-muted">{t("ab.selftest.hint")}</p>

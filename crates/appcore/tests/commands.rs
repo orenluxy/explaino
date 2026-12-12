@@ -166,7 +166,7 @@ fn paused_alive_info_selftest() {
     assert!(rig.host.calls().contains(&"paused".to_string()));
     let ping = ok(&rig, "alive_ping_preview", Value::Null);
     assert!(ping.is_string());
-    assert_eq!(ok(&rig, "app_info", Value::Null), json!({"version": "1.2.3", "updated_date": "2026-12-01"}));
+    assert_eq!(ok(&rig, "app_info", Value::Null), json!({"version": "1.2.3", "updated_date": "2026-12-01", "updates_available": true}));
     ok(&rig, "open_selftest", Value::Null);
     assert!(rig.host.calls().contains(&"open_selftest".to_string()));
 }

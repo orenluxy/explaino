@@ -470,6 +470,8 @@ pub struct Owned<'a> {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Kind {
     CoreFile,
+    /// The history folder: deleted by `delete_all`, never through the marker.
+    CoreDir,
     File,
     Dir,
     DeferredDir,
@@ -505,7 +507,7 @@ fn classify(name: &str, owned: &Owned<'_>) -> Option<Kind> {
         return None;
     }
     if name == HISTORY_DIR {
-        return Some(Kind::Dir);
+        return Some(Kind::CoreDir);
     }
     if is_owned_file(name) {
         return Some(Kind::CoreFile);
@@ -546,9 +548,12 @@ pub fn delete_all_owned(data_dir: &Path, store: &dyn SecretStore, owned: &Owned<
                 let is_file = ft.is_some_and(|t| t.is_file());
                 let kind = classify(&name, owned);
                 match kind {
+                    Some(Kind::CoreDir) if is_dir => match fs::remove_dir_all(&path) {
+                        Ok(()) => report.removed.push(path),
+                        Err(e) => failures.push(format!("{name}: {}", e.kind())),
+                    },
                     Some(Kind::Dir) if is_dir => match fs::remove_dir_all(&path) {
                         Ok(()) => report.removed.push(path),
-                        Err(e) if name == HISTORY_DIR => failures.push(format!("{name}: {}", e.kind())),
                         Err(_) => {
                             later.push(name);
                             report.deferred.push(path);
@@ -627,18 +632,35 @@ pub struct WipeOutcome {
 
 /// Finish a deletion that `delete_all_owned` could not complete while the app ran. Call it at the
 /// very start of a launch, BEFORE the webview is created. Removes only the names in the marker that
-/// are also in the known set `owned`; anything else in the marker is ignored. Never follows a
-/// symlink. Tries each name `attempts` times with `step` between tries (the old WebView2 processes
-/// may take a moment to exit). No marker: does nothing. Never panics, never errors: a launch must
-/// not fail because of it.
-pub fn run_pending_wipe(data_dir: &Path, owned: &Owned<'_>, attempts: u32, step: std::time::Duration) -> WipeOutcome {
+/// are also in the known set `owned` (`owned.files`, `dirs`, `deferred_dirs` and their temp forms):
+/// never the history folder, never a core file, never anything else. Names are de-duplicated. Never
+/// follows a symlink. Every name gets one try; while `budget` (for the WHOLE wipe) lasts, a name that
+/// is still locked is tried again after `step` (the old WebView2 processes may take a moment to exit).
+/// No marker: does nothing. Never panics, never errors: a launch must not fail because of it.
+pub fn run_pending_wipe(data_dir: &Path, owned: &Owned<'_>, budget: std::time::Duration, step: std::time::Duration) -> WipeOutcome {
+    run_pending_wipe_with(data_dir, owned, budget, step, &mut |path, is_dir| {
+        if is_dir {
+            fs::remove_dir_all(path)
+        } else {
+            fs::remove_file(path)
+        }
+    })
+}
+
+fn run_pending_wipe_with(
+    data_dir: &Path,
+    owned: &Owned<'_>,
+    budget: std::time::Duration,
+    step: std::time::Duration,
+    remove: &mut dyn FnMut(&Path, bool) -> io::Result<()>,
+) -> WipeOutcome {
     let mut out = WipeOutcome::default();
     let marker = data_dir.join(WIPE_MARKER);
     let Ok(meta) = fs::symlink_metadata(&marker) else { return out };
     if !meta.is_file() {
         return out;
     }
-    let names: Vec<String> = if meta.len() > MAX_MARKER_BYTES {
+    let mut names: Vec<String> = if meta.len() > MAX_MARKER_BYTES {
         Vec::new()
     } else {
         fs::read(&marker)
@@ -648,15 +670,18 @@ pub fn run_pending_wipe(data_dir: &Path, owned: &Owned<'_>, attempts: u32, step:
             .map(|a| a.iter().filter_map(|x| x.as_str().map(str::to_owned)).take(MAX_MARKER_NAMES).collect())
             .unwrap_or_default()
     };
+    names.sort();
+    names.dedup();
+    let deadline = std::time::Instant::now() + budget;
     for name in names {
         let kind = match classify(&name, owned) {
             Some(k @ (Kind::File | Kind::Dir | Kind::DeferredDir)) => k,
-            _ => continue, // not ours (or core): ignore, never delete
+            _ => continue, // not ours, a core name or the history folder: ignore, never delete
         };
         let path = data_dir.join(&name);
         let mut done = false;
         let mut skipped = false;
-        for i in 0..attempts.max(1) {
+        loop {
             match fs::symlink_metadata(&path) {
                 Err(e) if e.kind() == io::ErrorKind::NotFound => {
                     done = true;
@@ -669,21 +694,21 @@ pub fn run_pending_wipe(data_dir: &Path, owned: &Owned<'_>, attempts: u32, step:
                     break;
                 }
                 Ok(m) => {
-                    let res = match (kind, m.is_dir()) {
-                        (Kind::Dir | Kind::DeferredDir, true) => fs::remove_dir_all(&path),
-                        (Kind::File, false) => fs::remove_file(&path),
-                        _ => {
-                            skipped = true; // the kind on disk is not the kind we own
-                            break;
-                        }
-                    };
-                    if res.is_ok() {
+                    let ours = matches!((kind, m.is_dir()), (Kind::Dir | Kind::DeferredDir, true) | (Kind::File, false));
+                    if !ours {
+                        skipped = true; // the kind on disk is not the kind we own
+                        break;
+                    }
+                    if remove(&path, m.is_dir()).is_ok() {
                         done = true;
                         break;
                     }
                 }
             }
-            if i + 1 < attempts && !step.is_zero() {
+            if std::time::Instant::now() + step >= deadline {
+                break;
+            }
+            if !step.is_zero() {
                 std::thread::sleep(step);
             }
         }
@@ -1054,7 +1079,7 @@ mod tests {
         delete_all_owned(d.path(), &MemorySecretStore::new(), &owned()).unwrap();
         // The app keeps running after the delete and saves new settings: they must survive the next launch.
         save(d.path(), &Settings::default()).unwrap();
-        let o = run_pending_wipe(d.path(), &owned(), 1, std::time::Duration::ZERO);
+        let o = run_pending_wipe(d.path(), &owned(), std::time::Duration::ZERO, std::time::Duration::ZERO);
         assert_eq!(o, WipeOutcome { removed: vec!["EBWebView".into()], still_locked: vec![] });
         assert_eq!(names(d.path()), vec!["holiday-photos.zip", SETTINGS_FILE]);
     }
@@ -1064,15 +1089,18 @@ mod tests {
         let d = tempdir().unwrap();
         fs::write(d.path().join("holiday-photos.zip"), "precious").unwrap();
         fs::create_dir(d.path().join("Documents")).unwrap();
+        fs::create_dir(d.path().join(HISTORY_DIR)).unwrap();
+        fs::write(d.path().join(HISTORY_DIR).join("conv-1.enc"), "the user's history").unwrap();
         save(d.path(), &Settings::default()).unwrap();
         fs::write(
             d.path().join(WIPE_MARKER),
-            r#"{"names":["holiday-photos.zip","Documents","settings.json","history","..","../x","a/b","C:\\x","EBWebView"]}"#,
+            r#"{"names":["holiday-photos.zip","Documents","settings.json","history","wipe-pending.json","..","../x","a/b","C:\\x","EBWebView"]}"#,
         )
         .unwrap();
-        let o = run_pending_wipe(d.path(), &owned(), 1, std::time::Duration::ZERO);
+        let o = run_pending_wipe(d.path(), &owned(), std::time::Duration::ZERO, std::time::Duration::ZERO);
         assert!(o.still_locked.is_empty());
-        assert_eq!(names(d.path()), vec!["Documents", "holiday-photos.zip", SETTINGS_FILE]);
+        assert_eq!(names(d.path()), vec!["Documents", HISTORY_DIR, "holiday-photos.zip", SETTINGS_FILE]);
+        assert!(d.path().join(HISTORY_DIR).join("conv-1.enc").exists(), "history is never deleted through the marker");
     }
 
     #[test]
@@ -1081,7 +1109,7 @@ mod tests {
             let d = tempdir().unwrap();
             fs::write(d.path().join("keep.txt"), "k").unwrap();
             fs::write(d.path().join(WIPE_MARKER), body).unwrap();
-            let o = run_pending_wipe(d.path(), &owned(), 1, std::time::Duration::ZERO);
+            let o = run_pending_wipe(d.path(), &owned(), std::time::Duration::ZERO, std::time::Duration::ZERO);
             assert_eq!(o, WipeOutcome::default());
             assert_eq!(names(d.path()), vec!["keep.txt"]);
         }
@@ -1092,9 +1120,9 @@ mod tests {
         let d = tempdir().unwrap();
         plant_owned(d.path());
         let before = names(d.path());
-        assert_eq!(run_pending_wipe(d.path(), &owned(), 3, std::time::Duration::ZERO), WipeOutcome::default());
+        assert_eq!(run_pending_wipe(d.path(), &owned(), std::time::Duration::ZERO, std::time::Duration::ZERO), WipeOutcome::default());
         assert_eq!(names(d.path()), before, "without a marker the profile of a live install is never deleted");
-        assert_eq!(run_pending_wipe(&d.path().join("missing"), &owned(), 1, std::time::Duration::ZERO), WipeOutcome::default());
+        assert_eq!(run_pending_wipe(&d.path().join("missing"), &owned(), std::time::Duration::ZERO, std::time::Duration::ZERO), WipeOutcome::default());
     }
 
     #[test]
@@ -1103,7 +1131,7 @@ mod tests {
         let d = tempdir().unwrap();
         fs::write(d.path().join("EBWebView"), "a file, not our folder").unwrap();
         fs::write(d.path().join(WIPE_MARKER), r#"{"names":["EBWebView"]}"#).unwrap();
-        let o = run_pending_wipe(d.path(), &owned(), 2, std::time::Duration::ZERO);
+        let o = run_pending_wipe(d.path(), &owned(), std::time::Duration::ZERO, std::time::Duration::ZERO);
         assert!(o.removed.is_empty() && o.still_locked.is_empty());
         assert!(d.path().join("EBWebView").exists());
     }
@@ -1123,7 +1151,7 @@ mod tests {
         assert!(outside.path().join("precious.txt").exists());
         // wipe at launch: same.
         fs::write(d.path().join(WIPE_MARKER), r#"{"names":["EBWebView","updates"]}"#).unwrap();
-        run_pending_wipe(d.path(), &owned(), 1, std::time::Duration::ZERO);
+        run_pending_wipe(d.path(), &owned(), std::time::Duration::ZERO, std::time::Duration::ZERO);
         assert!(outside.path().join("precious.txt").exists());
         assert!(d.path().join("EBWebView").symlink_metadata().is_ok(), "the link itself stays");
     }
@@ -1152,5 +1180,35 @@ mod tests {
         }
         // Read-only: it never writes a backup, even for a damaged file.
         assert_eq!(names(d.path()), vec![SETTINGS_FILE]);
+    }
+
+    #[test]
+    fn duplicate_and_locked_names_cannot_stall_the_launch() {
+        let d = tempdir().unwrap();
+        fs::create_dir_all(d.path().join("EBWebView")).unwrap();
+        let mut names: Vec<String> = vec!["EBWebView".into(); 40];
+        names.extend((0..24).map(|i| format!("revert-watchdog.json.{i}.tmp")));
+        for n in names.iter().skip(40) {
+            fs::write(d.path().join(n), "x").unwrap();
+        }
+        fs::write(d.path().join(WIPE_MARKER), serde_json::json!({ "names": names }).to_string()).unwrap();
+        let mut calls = 0u32;
+        let t0 = std::time::Instant::now();
+        // Every removal fails (a lock that never lets go).
+        let o = run_pending_wipe_with(
+            d.path(),
+            &owned(),
+            std::time::Duration::from_millis(300),
+            std::time::Duration::from_millis(50),
+            &mut |_, _| {
+                calls += 1;
+                Err(io::Error::from(io::ErrorKind::PermissionDenied))
+            },
+        );
+        assert!(t0.elapsed() < std::time::Duration::from_millis(1500), "one overall budget: {:?}", t0.elapsed());
+        assert_eq!(o.still_locked.len(), 25, "40 duplicates count once: {o:?}");
+        assert!(calls >= 25, "every unique name is tried at least once: {calls}");
+        let marker = fs::read_to_string(d.path().join(WIPE_MARKER)).unwrap();
+        assert_eq!(marker.matches("EBWebView").count(), 1, "{marker}");
     }
 }

@@ -56,11 +56,11 @@ pub fn owned_names() -> settings::Owned<'static> {
 
 /// The very first thing of a launch, BEFORE the webview is created: finish a "delete everything" that
 /// had to wait (the WebView2 profile, a locked file). Removes only the names the marker lists AND this
-/// app owns. Waits up to about 3 s for the previous run's WebView2 processes to let go of the folder.
+/// app owns. Waits up to 3 s IN TOTAL (all names together) for the previous run's WebView2 processes to let go of the folder.
 /// Returns `false` when something is still locked (the marker stays; the next launch tries again).
 /// Never fails the launch.
 pub fn finish_pending_wipe(data_dir: &std::path::Path) -> bool {
-    settings::run_pending_wipe(data_dir, &owned_names(), 10, std::time::Duration::from_millis(300)).still_locked.is_empty()
+    settings::run_pending_wipe(data_dir, &owned_names(), std::time::Duration::from_secs(3), std::time::Duration::from_millis(300)).still_locked.is_empty()
 }
 
 /// All outside pieces. Build it with [`Services::real`] and then replace what a test or the
@@ -548,7 +548,11 @@ impl App {
     }
 
     pub fn app_info(&self) -> AppInfo {
-        AppInfo { version: self.core.sh.host.app_version(), updated_date: self.core.sh.host.updated_date() }
+        AppInfo {
+            version: self.core.sh.host.app_version(),
+            updated_date: self.core.sh.host.updated_date(),
+            updates_available: self.core.sh.host.updates_available(),
+        }
     }
 
     pub fn open_selftest(&self) {

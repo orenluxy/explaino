@@ -288,6 +288,9 @@ impl HostActions for Host {
     fn updated_date(&self) -> Option<String> {
         crate::updater::updated_unix(&self.data_dir).map(contract::date_from_unix)
     }
+    fn updates_available(&self) -> bool {
+        crate::updater::ENABLED
+    }
 }
 
 /// `popup://*` and `preview_show` leave appcore as JSON text; they go to the named window.
