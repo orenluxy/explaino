@@ -206,7 +206,8 @@ describe("automatic updates switch", () => {
   });
   it("is hidden when the build has no update client", async () => {
     const about = readFileSync(join(dir, "sections/AboutSection.svelte"), "utf8");
-    expect(about).toMatch(/\{#if info\?\.updates_available\}\s*<Toggle id="ab-autoupdate"/);
+    expect(about).toMatch(/\{#if info\?\.updates_available\}\s*<p class="se-hint text-muted">\{t\("ab\.updates"\)\}<\/p>\s*<Toggle id="ab-autoupdate"/);
+    expect(about.match(/ab\.updates"/g)?.length).toBe(1);
     expect(about).toMatch(/updates_available\}[\s\S]*autoupdate-off[\s\S]*\{\/if\}\s*\{\/if\}/);
     expect(((await createSettingsMock("")("app_info")) as { updates_available: boolean }).updates_available).toBe(true);
     expect(((await createSettingsMock("?scenario=nostore")("app_info")) as { updates_available: boolean }).updates_available).toBe(false);

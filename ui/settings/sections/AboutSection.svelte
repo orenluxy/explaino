@@ -24,8 +24,8 @@
       <span class="text-muted" dir="auto">{t("ab.version", { v: info.version })}{#if info.updated_date}, {t("ab.updated", { date: formatDate(info.updated_date, lang) })}{/if}</span>
     {/if}
   </p>
-  <p class="se-hint text-muted">{t("ab.updates")}</p>
   {#if info?.updates_available}
+    <p class="se-hint text-muted">{t("ab.updates")}</p>
     <Toggle id="ab-autoupdate" label={t("ab.autoupdate")} hint={t("ab.autoupdate.hint")} bind:checked={draft.auto_update} />
     {#if !draft.auto_update}<p class="se-hint text-muted" data-testid="autoupdate-off">{t("ab.autoupdate.off")}</p>{/if}
   {/if}
