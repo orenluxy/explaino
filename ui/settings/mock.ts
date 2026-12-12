@@ -14,7 +14,7 @@ export function defaultSettings(): Settings {
     schema_version: 1, ui_language: "he", appearance: "system", glass: "full", language_mode: "same_as_text",
     level: "highschool", depth_start: "one", about_me: "", provider: null, hotkey: "", region_hotkey: null,
     preview_before_send: false, confirm_low_privacy: true, redaction: true, history_mode: "off", block_rules: [],
-    alive_ping: true,
+    alive_ping: true, auto_update: true,
   };
 }
 

@@ -188,6 +188,32 @@ describe("mock backend", () => {
   });
 });
 
+describe("automatic updates switch", () => {
+  it("is on by default in the UI model and in the Rust contract", () => {
+    expect(defaultSettings().auto_update).toBe(true);
+    const contracts = readFileSync(join(dir, "../../crates/contracts/src/lib.rs"), "utf8");
+    expect(contracts).toMatch(/pub auto_update: bool,/);
+    expect(contracts).toMatch(/auto_update: true,/);
+  });
+  it("round-trips through settings_save and settings_load, and delete_everything turns it back on", async () => {
+    const inv = createSettingsMock("");
+    const loaded = (await inv("settings_load")) as { settings: { auto_update: boolean } };
+    expect(loaded.settings.auto_update).toBe(true);
+    await inv("settings_save", { settings: { ...defaultSettings(), auto_update: false } });
+    expect(((await inv("settings_load")) as { settings: { auto_update: boolean } }).settings.auto_update).toBe(false);
+    await inv("delete_everything");
+    expect(((await inv("settings_load")) as { settings: { auto_update: boolean } }).settings.auto_update).toBe(true);
+  });
+  it("has a labelled switch bound to the setting, with he and en text", () => {
+    const about = readFileSync(join(dir, "sections/AboutSection.svelte"), "utf8");
+    expect(about).toMatch(/<Toggle id="ab-autoupdate"[^>]*bind:checked=\{draft\.auto_update\}/);
+    for (const lang of ["he", "en"]) {
+      const j = JSON.parse(readFileSync(join(dir, `strings.${lang}.json`), "utf8")) as Record<string, string>;
+      for (const k of ["ab.autoupdate", "ab.autoupdate.hint", "ab.autoupdate.off"]) expect(j[k]?.length ?? 0).toBeGreaterThan(5);
+    }
+  });
+});
+
 describe("source rules", () => {
   const files: string[] = [];
   const walk = (d: string) => {

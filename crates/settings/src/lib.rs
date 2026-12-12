@@ -18,6 +18,13 @@
 //! - `delete_all` removes only files this crate and the history crate own (see `OWNED_*`), and
 //!   REPORTS anything else it finds in the folder instead of deleting it. A wrong `data_dir`
 //!   argument therefore cannot wipe unrelated files.
+//! - `delete_all_owned` also removes the names a thin layer declares in an [`Owned`] set (the
+//!   updater's files, the WebView2 profile). A name in `Owned::deferred_dirs` is never touched while
+//!   the app runs (WebView2 keeps it locked): it is written to `wipe-pending.json` and removed by
+//!   `run_pending_wipe` at the very start of the next launch, before the webview exists. An owned name
+//!   that fails to delete (a locked file) is deferred the same way. The marker holds names only, and
+//!   `run_pending_wipe` re-checks each name against the known set, so a hand-edited marker cannot
+//!   delete a foreign file. A symlink is never followed and never deleted: it is reported.
 
 use std::fs;
 use std::io::{self, Read, Write};
@@ -44,6 +51,11 @@ const CORRUPT_PREFIX: &str = "settings.json.corrupt-";
 const NEWER_PREFIX: &str = "settings.json.newer-";
 /// Placeholder: the history crate (S1) keeps its encrypted files here. `delete_all` wipes it whole.
 pub const HISTORY_DIR: &str = "history";
+/// Names, inside the data folder, of the marker for deletions that wait for the next launch.
+pub const WIPE_MARKER: &str = "wipe-pending.json";
+const WIPE_MARKER_TMP: &str = "wipe-pending.json.tmp";
+const MAX_MARKER_BYTES: u64 = 64 * 1024;
+const MAX_MARKER_NAMES: usize = 64;
 
 #[derive(Debug, Error)]
 pub enum SettingsError {
@@ -410,6 +422,25 @@ pub fn save(data_dir: &Path, settings: &Settings) -> Result<(), SettingsError> {
     Ok(())
 }
 
+// ------------------------------------------------------------------ auto-update switch
+
+/// The "automatic updates" switch, read straight from the file. Read-only on purpose: unlike `load`
+/// it writes nothing (no backup, no migration), so a background thread can call it every few hours
+/// next to the app's own load and save. No file, an unreadable or oversized file, a missing field or
+/// a field that is not a boolean mean ON: the same as `load`, which turns a bad file into defaults.
+pub fn auto_update_enabled(data_dir: &Path) -> bool {
+    let path = settings_path(data_dir);
+    let Ok(meta) = fs::symlink_metadata(&path) else { return true };
+    if !meta.is_file() || meta.len() > MAX_FILE_BYTES {
+        return true;
+    }
+    fs::read(&path)
+        .ok()
+        .and_then(|b| serde_json::from_slice::<Value>(&b).ok())
+        .and_then(|v| v.get("auto_update").and_then(Value::as_bool))
+        .unwrap_or(true)
+}
+
 // ------------------------------------------------------------------ delete everything
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -420,43 +451,138 @@ pub struct DeleteReport {
     pub secrets_removed: usize,
     /// Things in the folder that this app does not own. NOT deleted. The UI shows them.
     pub leftovers: Vec<PathBuf>,
+    /// Owned things that could not be removed now (the WebView2 profile, a locked file). They are
+    /// listed in `wipe-pending.json` and removed at the start of the next launch.
+    pub deferred: Vec<PathBuf>,
+}
+
+/// Names a thin layer owns inside the data folder. Each name is one path component (no separator).
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Owned<'a> {
+    /// Files removed at once. Their atomic-write temp files (`<file>.<pid>.tmp`) go too.
+    pub files: &'a [&'a str],
+    /// Folders removed at once, whole.
+    pub dirs: &'a [&'a str],
+    /// Folders a running app keeps locked: never touched now, removed at the next launch.
+    pub deferred_dirs: &'a [&'a str],
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Kind {
+    CoreFile,
+    File,
+    Dir,
+    DeferredDir,
 }
 
 fn is_owned_file(name: &str) -> bool {
     name == SETTINGS_FILE
+        || name == WIPE_MARKER
+        || name == WIPE_MARKER_TMP
         || is_numbered(name, CORRUPT_PREFIX)
         || is_numbered(name, NEWER_PREFIX)
         || is_own_temp(name)
 }
 
+fn plain_name(n: &str) -> bool {
+    !n.is_empty() && n != "." && n != ".." && !n.contains(['/', '\\', ':', '\0'])
+}
+
+/// `<base>.<pid>.tmp` or `<base>.<pid>-<n>.tmp`.
+fn is_temp_of(name: &str, base: &str) -> bool {
+    name.strip_prefix(base)
+        .and_then(|r| r.strip_prefix('.'))
+        .and_then(|r| r.strip_suffix(TMP_SUFFIX))
+        .is_some_and(|r| match r.split_once('-') {
+            Some((a, b)) => all_digits(a) && all_digits(b),
+            None => all_digits(r),
+        })
+}
+
+/// What a name in the data folder is, or `None` when this app does not own it.
+fn classify(name: &str, owned: &Owned<'_>) -> Option<Kind> {
+    if !plain_name(name) {
+        return None;
+    }
+    if name == HISTORY_DIR {
+        return Some(Kind::Dir);
+    }
+    if is_owned_file(name) {
+        return Some(Kind::CoreFile);
+    }
+    if owned.dirs.contains(&name) {
+        return Some(Kind::Dir);
+    }
+    if owned.deferred_dirs.contains(&name) {
+        return Some(Kind::DeferredDir);
+    }
+    if owned.files.iter().any(|f| *f == name || is_temp_of(name, f)) {
+        return Some(Kind::File);
+    }
+    None
+}
+
 /// Wipe settings, backups, temp files, the history folder and every secret-store entry of the app.
 /// Tries every step even if one fails; then returns `Err(DeleteIncomplete)` listing the failures.
 pub fn delete_all(data_dir: &Path, store: &dyn SecretStore) -> Result<DeleteReport, SettingsError> {
+    delete_all_owned(data_dir, store, &Owned::default())
+}
+
+/// [`delete_all`] plus the names in `owned`. A failure on an `owned` name is not an error: the name
+/// goes to the marker and `report.deferred`. A failure on a core name stays an error.
+pub fn delete_all_owned(data_dir: &Path, store: &dyn SecretStore, owned: &Owned<'_>) -> Result<DeleteReport, SettingsError> {
     let mut report = DeleteReport::default();
     let mut failures: Vec<String> = Vec::new();
+    let mut later: Vec<String> = Vec::new();
 
     match fs::read_dir(data_dir) {
         Ok(entries) => {
             for entry in entries.flatten() {
                 let path = entry.path();
                 let name = entry.file_name().to_string_lossy().into_owned();
-                let is_dir = entry.file_type().map(|t| t.is_dir()).unwrap_or(false);
-                let result = if is_dir && name == HISTORY_DIR {
-                    Some(fs::remove_dir_all(&path))
-                } else if !is_dir && is_owned_file(&name) {
-                    Some(fs::remove_file(&path))
-                } else {
-                    None
-                };
-                match result {
-                    Some(Ok(())) => report.removed.push(path),
-                    Some(Err(e)) => failures.push(format!("{name}: {}", e.kind())),
-                    None => report.leftovers.push(path),
+                // `DirEntry::file_type` does not follow a symlink: a link reads as neither dir nor file.
+                let ft = entry.file_type().ok();
+                let is_dir = ft.is_some_and(|t| t.is_dir());
+                let is_file = ft.is_some_and(|t| t.is_file());
+                let kind = classify(&name, owned);
+                match kind {
+                    Some(Kind::Dir) if is_dir => match fs::remove_dir_all(&path) {
+                        Ok(()) => report.removed.push(path),
+                        Err(e) if name == HISTORY_DIR => failures.push(format!("{name}: {}", e.kind())),
+                        Err(_) => {
+                            later.push(name);
+                            report.deferred.push(path);
+                        }
+                    },
+                    Some(Kind::DeferredDir) if is_dir => {
+                        later.push(name);
+                        report.deferred.push(path);
+                    }
+                    Some(Kind::CoreFile) if !is_dir => match fs::remove_file(&path) {
+                        Ok(()) => report.removed.push(path),
+                        Err(e) => failures.push(format!("{name}: {}", e.kind())),
+                    },
+                    Some(Kind::File) if is_file => match fs::remove_file(&path) {
+                        Ok(()) => report.removed.push(path),
+                        Err(_) => {
+                            later.push(name);
+                            report.deferred.push(path);
+                        }
+                    },
+                    _ => report.leftovers.push(path),
                 }
             }
         }
         Err(e) if e.kind() == io::ErrorKind::NotFound => {}
         Err(e) => failures.push(format!("read data folder: {}", e.kind())),
+    }
+
+    if !later.is_empty() {
+        later.sort();
+        later.dedup();
+        if let Err(e) = write_marker(data_dir, &later) {
+            failures.push(format!("{WIPE_MARKER}: {e}"));
+        }
     }
 
     match store.delete_all_for_app() {
@@ -466,11 +592,116 @@ pub fn delete_all(data_dir: &Path, store: &dyn SecretStore) -> Result<DeleteRepo
 
     report.removed.sort();
     report.leftovers.sort();
+    report.deferred.sort();
     if failures.is_empty() {
         Ok(report)
     } else {
         Err(SettingsError::DeleteIncomplete(failures))
     }
+}
+
+fn write_marker(data_dir: &Path, names: &[String]) -> io::Result<()> {
+    let body = serde_json::to_vec(&serde_json::json!({ "names": names })).map_err(io::Error::other)?;
+    let tmp = data_dir.join(WIPE_MARKER_TMP);
+    let res = (|| {
+        let mut f = fs::File::create(&tmp)?;
+        f.write_all(&body)?;
+        f.sync_all()?;
+        drop(f);
+        fs::rename(&tmp, data_dir.join(WIPE_MARKER))
+    })();
+    if res.is_err() {
+        let _ = fs::remove_file(&tmp);
+    }
+    res.map_err(|e| io::Error::from(e.kind()))
+}
+
+/// What `run_pending_wipe` did.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct WipeOutcome {
+    /// Names removed now.
+    pub removed: Vec<String>,
+    /// Names still locked after every attempt; they stay in the marker for the next launch.
+    pub still_locked: Vec<String>,
+}
+
+/// Finish a deletion that `delete_all_owned` could not complete while the app ran. Call it at the
+/// very start of a launch, BEFORE the webview is created. Removes only the names in the marker that
+/// are also in the known set `owned`; anything else in the marker is ignored. Never follows a
+/// symlink. Tries each name `attempts` times with `step` between tries (the old WebView2 processes
+/// may take a moment to exit). No marker: does nothing. Never panics, never errors: a launch must
+/// not fail because of it.
+pub fn run_pending_wipe(data_dir: &Path, owned: &Owned<'_>, attempts: u32, step: std::time::Duration) -> WipeOutcome {
+    let mut out = WipeOutcome::default();
+    let marker = data_dir.join(WIPE_MARKER);
+    let Ok(meta) = fs::symlink_metadata(&marker) else { return out };
+    if !meta.is_file() {
+        return out;
+    }
+    let names: Vec<String> = if meta.len() > MAX_MARKER_BYTES {
+        Vec::new()
+    } else {
+        fs::read(&marker)
+            .ok()
+            .and_then(|b| serde_json::from_slice::<Value>(&b).ok())
+            .and_then(|v| v.get("names").and_then(|n| n.as_array()).cloned())
+            .map(|a| a.iter().filter_map(|x| x.as_str().map(str::to_owned)).take(MAX_MARKER_NAMES).collect())
+            .unwrap_or_default()
+    };
+    for name in names {
+        let kind = match classify(&name, owned) {
+            Some(k @ (Kind::File | Kind::Dir | Kind::DeferredDir)) => k,
+            _ => continue, // not ours (or core): ignore, never delete
+        };
+        let path = data_dir.join(&name);
+        let mut done = false;
+        let mut skipped = false;
+        for i in 0..attempts.max(1) {
+            match fs::symlink_metadata(&path) {
+                Err(e) if e.kind() == io::ErrorKind::NotFound => {
+                    done = true;
+                    break;
+                }
+                Err(_) => {}
+                // A link is not ours to follow or delete.
+                Ok(m) if m.file_type().is_symlink() => {
+                    skipped = true;
+                    break;
+                }
+                Ok(m) => {
+                    let res = match (kind, m.is_dir()) {
+                        (Kind::Dir | Kind::DeferredDir, true) => fs::remove_dir_all(&path),
+                        (Kind::File, false) => fs::remove_file(&path),
+                        _ => {
+                            skipped = true; // the kind on disk is not the kind we own
+                            break;
+                        }
+                    };
+                    if res.is_ok() {
+                        done = true;
+                        break;
+                    }
+                }
+            }
+            if i + 1 < attempts && !step.is_zero() {
+                std::thread::sleep(step);
+            }
+        }
+        if skipped {
+            continue;
+        }
+        if done {
+            out.removed.push(name);
+        } else {
+            out.still_locked.push(name);
+        }
+    }
+    if out.still_locked.is_empty() {
+        let _ = fs::remove_file(&marker);
+    } else {
+        let _ = write_marker(data_dir, &out.still_locked);
+    }
+    out
 }
 
 #[cfg(test)]
@@ -748,5 +979,178 @@ mod tests {
         let mut files = vec![];
         walk(d.path(), &mut files);
         assert!(files.is_empty(), "{files:?}");
+    }
+    // ---- auto_update switch
+
+    #[test]
+    fn auto_update_is_on_by_default_and_an_old_file_loads_on() {
+        let d = tempdir().unwrap();
+        assert!(load(d.path()).unwrap().settings.auto_update, "no file: ON");
+        // A file written by a build that had no `auto_update` field.
+        fs::write(settings_path(d.path()), r#"{"schema_version":1,"level":"university","alive_ping":false}"#).unwrap();
+        let l = load(d.path()).unwrap();
+        assert_eq!(l.status, LoadStatus::Loaded);
+        assert!(l.settings.auto_update, "old file: ON");
+        assert!(!l.settings.alive_ping, "the other fields are kept");
+    }
+
+    #[test]
+    fn auto_update_off_survives_save_and_load() {
+        let d = tempdir().unwrap();
+        save(d.path(), &Settings { auto_update: false, ..Settings::default() }).unwrap();
+        assert!(!load(d.path()).unwrap().settings.auto_update);
+        assert!(read(d.path()).contains("\"auto_update\": false"));
+    }
+
+    // ---- delete everything: owned names and the deferred wipe
+
+    const FILES: [&str; 3] = ["updater-state.json", "revert-watchdog.json", "last-update"];
+    const DIRS: [&str; 1] = ["updates"];
+    const DEFERRED: [&str; 1] = ["EBWebView"];
+    fn owned() -> Owned<'static> {
+        Owned { files: &FILES, dirs: &DIRS, deferred_dirs: &DEFERRED }
+    }
+    fn plant_owned(d: &Path) {
+        for f in FILES {
+            fs::write(d.join(f), "x").unwrap();
+        }
+        fs::write(d.join("revert-watchdog.json.42.tmp"), "x").unwrap();
+        fs::create_dir_all(d.join("updates")).unwrap();
+        fs::write(d.join("updates").join("update-1.0.0.exe"), vec![0u8; 64]).unwrap();
+        fs::create_dir_all(d.join("EBWebView").join("Default")).unwrap();
+        fs::write(d.join("EBWebView").join("Default").join("Cookies"), "c").unwrap();
+    }
+
+    #[test]
+    fn delete_all_owned_removes_the_updater_files_now_and_defers_the_webview_profile() {
+        let d = tempdir().unwrap();
+        let store = MemorySecretStore::new();
+        plant_owned(d.path());
+        fs::write(d.path().join("holiday-photos.zip"), "precious").unwrap();
+        save(d.path(), &Settings::default()).unwrap();
+        let r = delete_all_owned(d.path(), &store, &owned()).unwrap();
+        assert_eq!(names(d.path()), vec!["EBWebView", "holiday-photos.zip", WIPE_MARKER]);
+        assert_eq!(r.deferred, vec![d.path().join("EBWebView")]);
+        assert_eq!(r.leftovers, vec![d.path().join("holiday-photos.zip")]);
+        assert!(d.path().join("EBWebView").join("Default").join("Cookies").exists(), "a running webview is not touched");
+        assert_eq!(fs::read_to_string(d.path().join(WIPE_MARKER)).unwrap(), r#"{"names":["EBWebView"]}"#);
+    }
+
+    #[test]
+    fn delete_all_owned_without_a_webview_profile_leaves_no_marker() {
+        let d = tempdir().unwrap();
+        plant_owned(d.path());
+        fs::remove_dir_all(d.path().join("EBWebView")).unwrap();
+        let r = delete_all_owned(d.path(), &MemorySecretStore::new(), &owned()).unwrap();
+        assert!(r.deferred.is_empty());
+        assert!(names(d.path()).is_empty(), "{:?}", names(d.path()));
+    }
+
+    #[test]
+    fn the_pending_wipe_removes_the_profile_and_the_marker_and_nothing_else() {
+        let d = tempdir().unwrap();
+        plant_owned(d.path());
+        fs::write(d.path().join("holiday-photos.zip"), "precious").unwrap();
+        delete_all_owned(d.path(), &MemorySecretStore::new(), &owned()).unwrap();
+        // The app keeps running after the delete and saves new settings: they must survive the next launch.
+        save(d.path(), &Settings::default()).unwrap();
+        let o = run_pending_wipe(d.path(), &owned(), 1, std::time::Duration::ZERO);
+        assert_eq!(o, WipeOutcome { removed: vec!["EBWebView".into()], still_locked: vec![] });
+        assert_eq!(names(d.path()), vec!["holiday-photos.zip", SETTINGS_FILE]);
+    }
+
+    #[test]
+    fn a_marker_cannot_delete_a_foreign_or_core_name() {
+        let d = tempdir().unwrap();
+        fs::write(d.path().join("holiday-photos.zip"), "precious").unwrap();
+        fs::create_dir(d.path().join("Documents")).unwrap();
+        save(d.path(), &Settings::default()).unwrap();
+        fs::write(
+            d.path().join(WIPE_MARKER),
+            r#"{"names":["holiday-photos.zip","Documents","settings.json","history","..","../x","a/b","C:\\x","EBWebView"]}"#,
+        )
+        .unwrap();
+        let o = run_pending_wipe(d.path(), &owned(), 1, std::time::Duration::ZERO);
+        assert!(o.still_locked.is_empty());
+        assert_eq!(names(d.path()), vec!["Documents", "holiday-photos.zip", SETTINGS_FILE]);
+    }
+
+    #[test]
+    fn a_broken_or_huge_marker_is_dropped_and_changes_nothing() {
+        for body in [b"{garbage".to_vec(), vec![b' '; 70_000], b"[]".to_vec(), b"{\"names\":5}".to_vec()] {
+            let d = tempdir().unwrap();
+            fs::write(d.path().join("keep.txt"), "k").unwrap();
+            fs::write(d.path().join(WIPE_MARKER), body).unwrap();
+            let o = run_pending_wipe(d.path(), &owned(), 1, std::time::Duration::ZERO);
+            assert_eq!(o, WipeOutcome::default());
+            assert_eq!(names(d.path()), vec!["keep.txt"]);
+        }
+    }
+
+    #[test]
+    fn no_marker_means_nothing_happens() {
+        let d = tempdir().unwrap();
+        plant_owned(d.path());
+        let before = names(d.path());
+        assert_eq!(run_pending_wipe(d.path(), &owned(), 3, std::time::Duration::ZERO), WipeOutcome::default());
+        assert_eq!(names(d.path()), before, "without a marker the profile of a live install is never deleted");
+        assert_eq!(run_pending_wipe(&d.path().join("missing"), &owned(), 1, std::time::Duration::ZERO), WipeOutcome::default());
+    }
+
+    #[test]
+    fn a_name_that_stays_locked_stays_in_the_marker() {
+        // A FILE where the marker says deferred dir: not our kind, skipped, never deleted.
+        let d = tempdir().unwrap();
+        fs::write(d.path().join("EBWebView"), "a file, not our folder").unwrap();
+        fs::write(d.path().join(WIPE_MARKER), r#"{"names":["EBWebView"]}"#).unwrap();
+        let o = run_pending_wipe(d.path(), &owned(), 2, std::time::Duration::ZERO);
+        assert!(o.removed.is_empty() && o.still_locked.is_empty());
+        assert!(d.path().join("EBWebView").exists());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn symlinks_are_never_followed_or_deleted() {
+        let d = tempdir().unwrap();
+        let outside = tempdir().unwrap();
+        fs::write(outside.path().join("precious.txt"), "p").unwrap();
+        std::os::unix::fs::symlink(outside.path(), d.path().join("EBWebView")).unwrap();
+        std::os::unix::fs::symlink(outside.path(), d.path().join("updates")).unwrap();
+        // delete now: both links are reported, not followed.
+        let r = delete_all_owned(d.path(), &MemorySecretStore::new(), &owned()).unwrap();
+        assert_eq!(r.leftovers.len(), 2, "{r:?}");
+        assert!(r.deferred.is_empty() && r.removed.is_empty());
+        assert!(outside.path().join("precious.txt").exists());
+        // wipe at launch: same.
+        fs::write(d.path().join(WIPE_MARKER), r#"{"names":["EBWebView","updates"]}"#).unwrap();
+        run_pending_wipe(d.path(), &owned(), 1, std::time::Duration::ZERO);
+        assert!(outside.path().join("precious.txt").exists());
+        assert!(d.path().join("EBWebView").symlink_metadata().is_ok(), "the link itself stays");
+    }
+
+    #[test]
+    fn plain_delete_all_still_reports_updater_files_as_unknown() {
+        // The old entry point owns nothing extra: the contract of the existing tests.
+        let d = tempdir().unwrap();
+        plant_owned(d.path());
+        let r = delete_all(d.path(), &MemorySecretStore::new()).unwrap();
+        assert!(r.deferred.is_empty());
+        assert!(r.leftovers.contains(&d.path().join("EBWebView")));
+    }
+
+    #[test]
+    fn the_read_only_switch_reader_follows_the_file() {
+        let d = tempdir().unwrap();
+        assert!(auto_update_enabled(d.path()), "no file: ON");
+        save(d.path(), &Settings { auto_update: false, ..Settings::default() }).unwrap();
+        assert!(!auto_update_enabled(d.path()), "OFF is read back");
+        save(d.path(), &Settings::default()).unwrap();
+        assert!(auto_update_enabled(d.path()));
+        for body in ["{}", r#"{"schema_version":1}"#, "{garbage", r#"{"auto_update":"no"}"#, "[]"] {
+            fs::write(settings_path(d.path()), body).unwrap();
+            assert!(auto_update_enabled(d.path()), "{body}: ON");
+        }
+        // Read-only: it never writes a backup, even for a damaged file.
+        assert_eq!(names(d.path()), vec![SETTINGS_FILE]);
     }
 }

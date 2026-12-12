@@ -149,6 +149,13 @@ try {
   const aliveOff = await ev(`document.querySelector('[data-testid=alive-off]')?.textContent ?? ''`);
   check("alive ping: on shows the bytes, off says nothing is sent", aliveOn.includes("install_id") && aliveOff.includes("Nothing is sent"), aliveOff);
 
+  // automatic updates: on by default, the off note appears when switched off
+  await open(`mock=1&lang=en`);
+  const auOn = await ev(`document.querySelector('#ab-autoupdate')?.checked === true && !document.querySelector('[data-testid=autoupdate-off]')`);
+  await click("#ab-autoupdate");
+  const auOff = await ev(`document.querySelector('#ab-autoupdate')?.checked === false && !!document.querySelector('[data-testid=autoupdate-off]')`);
+  check("automatic updates: default on, switching off shows the off note", auOn === true && auOff === true, `${auOn} ${auOff}`);
+
   // partial load: every part failing still leaves the screen usable (delete everything reachable) with retry lines
   await open(`mock=1&lang=en&scenario=failparts`);
   const fp = await ev(`JSON.stringify({lines:document.querySelectorAll('.se-loaderr').length,retry:document.querySelectorAll('.se-loaderr button').length,del:!!document.querySelector('.se-danger button')})`);

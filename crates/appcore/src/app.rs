@@ -30,12 +30,38 @@ const MAX_FILE_BYTES: usize = 40 * 1024 * 1024;
 /// Largest text the clipboard commands accept (also used by the shell glue for `selftest_copy`).
 pub const MAX_COPY_BYTES: usize = 2 * 1024 * 1024;
 const MAX_QUESTION_BYTES: usize = 16 * 1024;
-/// The exact names, inside the data folder, of the files the thin (Tauri) layer writes itself and
-/// the settings crate does not know. "Delete everything" removes them. The thin layer MUST keep
-/// its own files to these names and to this folder; a new file there is added here first.
+/// The exact names, inside the data folder, of the files the thin (Tauri) layer and the updater
+/// write and the settings crate does not know. "Delete everything" removes them at once. The thin
+/// layer MUST keep its own files to these names and to this folder; a new file there is added here first.
 /// - `window-state.json`: the remembered window positions;
-/// - `last-update`: the note of the last update check.
-pub const EXTRA_OWNED_FILES: [&str; 2] = ["window-state.json", "last-update"];
+/// - `last-update`: the note of the last update check;
+/// - `updater-state.json`, `pending-update.json`, `revert-watchdog.json`: the updater's state, its
+///   pending-install marker and the revert watchdog (names pinned to `crates/updater` by a test in
+///   `src-tauri/src/updater.rs`; the updater's `<name>.<pid>.tmp` temp files go with them).
+pub const EXTRA_OWNED_FILES: [&str; 5] =
+    ["window-state.json", "last-update", "updater-state.json", "pending-update.json", "revert-watchdog.json"];
+/// Folders removed at once: `updates` holds the downloaded and kept installers (up to 1 GiB).
+pub const EXTRA_OWNED_DIRS: [&str; 1] = ["updates"];
+/// The WebView2 profile. Tauri puts it in the data folder (`app_local_data_dir()/EBWebView`, tauri 2.13
+/// `manager/webview.rs` + `tauri-runtime-wry` `webview2_profile.rs`). WebView2 keeps it locked while the
+/// app runs, so "delete everything" marks it and `settings::run_pending_wipe` removes it at the next
+/// launch, before the webview exists.
+pub const WEBVIEW_PROFILE_DIR: &str = "EBWebView";
+const DEFERRED_DIRS: [&str; 1] = [WEBVIEW_PROFILE_DIR];
+
+/// The names `delete_everything` and the launch-time wipe act on (see the three constants above).
+pub fn owned_names() -> settings::Owned<'static> {
+    settings::Owned { files: &EXTRA_OWNED_FILES, dirs: &EXTRA_OWNED_DIRS, deferred_dirs: &DEFERRED_DIRS }
+}
+
+/// The very first thing of a launch, BEFORE the webview is created: finish a "delete everything" that
+/// had to wait (the WebView2 profile, a locked file). Removes only the names the marker lists AND this
+/// app owns. Waits up to about 3 s for the previous run's WebView2 processes to let go of the folder.
+/// Returns `false` when something is still locked (the marker stays; the next launch tries again).
+/// Never fails the launch.
+pub fn finish_pending_wipe(data_dir: &std::path::Path) -> bool {
+    settings::run_pending_wipe(data_dir, &owned_names(), 10, std::time::Duration::from_millis(300)).still_locked.is_empty()
+}
 
 /// All outside pieces. Build it with [`Services::real`] and then replace what a test or the
 /// Windows layer must replace.
@@ -512,21 +538,11 @@ impl App {
         self.core.sh.host.hide_preview();
         self.core.sh.host.hide_menu();
         self.core.sh.host.hide_popup();
-        let settings_result = settings::delete_all(&self.core.data_dir, self.core.secrets.as_ref());
-        // Files the app's shell writes next to the settings that `settings::delete_all` does not own.
-        let mut extra_ok = true;
-        for name in EXTRA_OWNED_FILES {
-            match std::fs::remove_file(self.core.data_dir.join(name)) {
-                Ok(()) => {}
-                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-                Err(_) => extra_ok = false,
-            }
-        }
+        // Core files, the updater's files, the shell's files: removed now. The WebView2 profile and any
+        // owned file that is locked are marked and removed at the next launch (`settings::run_pending_wipe`).
+        let settings_result = settings::delete_all_owned(&self.core.data_dir, self.core.secrets.as_ref(), &owned_names());
         let alive_result = self.core.alive.delete_id();
         settings_result.map_err(map_settings_err)?;
-        if !extra_ok {
-            return Err(IpcError::with_message("delete_incomplete", "some data could not be deleted"));
-        }
         alive_result.map_err(|_| IpcError::with_message("delete_incomplete", "the install id could not be deleted"))?;
         Ok(())
     }

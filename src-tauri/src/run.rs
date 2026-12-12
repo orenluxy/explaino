@@ -2,7 +2,8 @@
 //!
 //! The ORDER is `lifecycle::launch` (tested on Linux); this file supplies the real calls:
 //! 1. one instance per user (`os::primary_instance`, retried for a few seconds because a quit-then-relaunch
-//!    finds the old process still holding the name); a second instance returns and touches nothing;
+//!    finds the old process still holding the name); a second instance returns and touches nothing. Right after it, still before any webview exists,
+//!    `appcore::finish_pending_wipe` finishes a "delete everything" that waited for this launch (the WebView2 profile);
 //! 2. `Hook::on_start` (watchdog), BEFORE the windows and webviews are built: Tauri builds the config
 //!    windows before the `setup` hook, so a crash while building them is a counted failed start;
 //! 3. `Hook::after_start`: `track` then `mark_installed` on the first launch of an update;
@@ -58,6 +59,10 @@ impl LaunchPorts for Ports {
         if std::fs::create_dir_all(&dir).is_err() {
             return StartAction::Continue;
         }
+        // A "delete everything" from the last run could not remove the WebView2 profile (locked while the
+        // app ran). Finish it now, before the watchdog reads its state and before any webview exists.
+        // Primary instance only (we are past `acquire_instance`). Never blocks the launch for long.
+        let _ = appcore::finish_pending_wipe(&dir);
         self.hook = Hook::open(dir, &self.version).map(Arc::new);
         // A revert that ran: do not start (and never a clean-exit mark).
         self.hook.as_ref().map_or(StartAction::Continue, |h| h.on_start())

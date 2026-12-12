@@ -288,6 +288,32 @@ fn delete_everything_hides_windows_clears_the_primer_and_removes_leftovers() {
     assert!(rig.app.popup_get_sent_image("att-1").is_none());
 }
 
+#[test]
+fn delete_everything_removes_the_updater_files_and_defers_the_webview_profile() {
+    let rig = Rig::new();
+    let d = rig.dir.path();
+    for f in ["updater-state.json", "pending-update.json", "revert-watchdog.json", "revert-watchdog.json.7.tmp"] {
+        std::fs::write(d.join(f), b"{}").unwrap();
+    }
+    std::fs::create_dir_all(d.join("updates")).unwrap();
+    std::fs::write(d.join("updates").join("update-1.2.0.exe"), vec![1u8; 128]).unwrap();
+    std::fs::create_dir_all(d.join("EBWebView").join("Default")).unwrap();
+    std::fs::write(d.join("EBWebView").join("Default").join("Cookies"), b"c").unwrap();
+    std::fs::write(d.join("foreign.txt"), b"not ours").unwrap();
+    ok(&rig, "delete_everything", Value::Null);
+    let mut left: Vec<String> =
+        std::fs::read_dir(d).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
+    left.sort();
+    assert_eq!(left, vec!["EBWebView", "foreign.txt", "wipe-pending.json"], "updater files gone, profile marked");
+    // The next launch, before the webview: the profile goes, the foreign file stays, the marker is spent.
+    let o = settings::run_pending_wipe(d, &appcore::owned_names(), 1, std::time::Duration::ZERO);
+    assert_eq!(o.removed, vec!["EBWebView".to_string()]);
+    let mut left: Vec<String> =
+        std::fs::read_dir(d).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
+    left.sort();
+    assert_eq!(left, vec!["foreign.txt"]);
+}
+
 // ---------------------------------------------------------------- LOW items
 
 #[test]

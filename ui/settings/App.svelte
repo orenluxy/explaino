@@ -235,7 +235,7 @@
       <AboutMeSection bind:draft {t} />
       <PrivacySection bind:draft {t} onDeleted={afterDelete} {epoch} saving={ops.saving} onBeginDelete={() => beginDelete(ops)} onEndDelete={() => endDelete(ops)} />
       <AppearanceSection bind:draft {t} />
-      <AboutSection {t} {lang} {info} failed={failedParts.includes("info")} onRetry={() => retryPart("info")} />
+      <AboutSection bind:draft {t} {lang} {info} failed={failedParts.includes("info")} onRetry={() => retryPart("info")} />
     </div>
 
     <footer class="se-bar" aria-live="polite">

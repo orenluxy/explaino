@@ -68,9 +68,13 @@ Known and left as is (documented, not fixed): concurrent `hotkey_check` probes o
 `InUse` (the probe id is per thread and does not matter); `Hook::open` returning `None` (bad version text) silently disables the watchdog; provider keys pass
 through plain `String` between the page, the command and appcore and are not zeroized in this layer.
 
-Open product decision: the updater's files (`updater-state.json`, `revert-watchdog.json`, `pending-update.json`, `updates/` with
-installers up to 1 GiB) are NOT in `appcore::EXTRA_OWNED_FILES`, so "delete everything" reports them as unknown and leaves them. Behaviour
-is unchanged here on purpose.
+Decided 12/12/2026: (1) "Install updates automatically" is a setting (`Settings::auto_update`, default ON, an old file loads ON). OFF means no check,
+no download, no install; a downloaded installer waits. `Hook` asks `appcore::auto_update_enabled` (a read-only read of `settings.json`) before every check and install.
+(2) "Delete everything" removes the updater's files and `updates/` at once. The WebView2 profile (`EBWebView`, inside the data folder: tauri 2.13
+`manager/webview.rs` + `tauri-runtime-wry`) is locked while the app runs, so it is listed in `wipe-pending.json` and `appcore::finish_pending_wipe` removes it at the
+start of the next launch, before the webview exists (`run.rs`, `watchdog_start`). An owned file that is locked is deferred the same way. The marker holds names only
+and each name is re-checked against the known set; foreign files and symlinks are never touched. Watchdog: with its state file gone, the next launch is `NotTracked`:
+no failed start is counted and no revert runs.
 
 Checked: the Windows target type-checks and passes clippy from Linux (see the lane report for the exact commands). The Linux tests read
 `ui/*/ipc.ts`, `tauri.conf.json`, `capabilities/default.json` and `commands.rs`, so a renamed command or a missing window fails on Linux.

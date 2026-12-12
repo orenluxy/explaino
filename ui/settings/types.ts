@@ -35,6 +35,8 @@ export interface Settings {
   history_mode: HistoryMode;
   block_rules: BlockRule[];
   alive_ping: boolean;
+  /** Silent automatic updates (default on). Off: no check, no download, no install. */
+  auto_update: boolean;
 }
 
 /** `LoadStatus` of crates/settings, flattened to a string for the UI. */

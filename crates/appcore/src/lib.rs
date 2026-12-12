@@ -29,6 +29,7 @@ pub mod wire;
 #[cfg(windows)]
 pub mod win_capturer;
 
-pub use app::{validate_http_url, App, Services, EXTRA_OWNED_FILES, MAX_COPY_BYTES};
+pub use settings::auto_update_enabled;
+pub use app::{validate_http_url, App, Services, finish_pending_wipe, owned_names, EXTRA_OWNED_DIRS, EXTRA_OWNED_FILES, MAX_COPY_BYTES, WEBVIEW_PROFILE_DIR};
 pub use error::{IpcError, IpcResult};
 pub use router::TriggerSpec;

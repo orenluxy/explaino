@@ -274,6 +274,9 @@ pub struct Settings {
     pub block_rules: Vec<BlockRule>,
     /// Anonymous daily alive ping (D13 option a), switchable off.
     pub alive_ping: bool,
+    /// Silent automatic updates, default ON. A file written before this field existed loads as ON
+    /// (serde default). OFF: the update client does no check, no download and no install.
+    pub auto_update: bool,
 }
 
 /// A settings file with no `schema_version` is a legacy file (version 0), so T2's migration can see it.
@@ -301,6 +304,7 @@ impl Default for Settings {
             history_mode: HistoryMode::Off,
             block_rules: Vec::new(),
             alive_ping: true,
+            auto_update: true,
         }
     }
 }
@@ -423,6 +427,15 @@ mod tests {
         assert!(!s.preview_before_send, "D4: preview-before-send default OFF");
         assert!(s.region_hotkey.is_none(), "PLAN 21: no default region hotkey");
         round_trip(s);
+    }
+
+    #[test]
+    fn auto_update_defaults_on_and_an_old_file_without_it_loads_on() {
+        assert!(Settings::default().auto_update, "silent updates are ON by default");
+        let old: Settings = serde_json::from_str("{\"schema_version\":1,\"alive_ping\":false}").unwrap();
+        assert!(old.auto_update, "a file written before the field existed means ON");
+        let off: Settings = serde_json::from_str("{\"schema_version\":1,\"auto_update\":false}").unwrap();
+        assert!(!off.auto_update);
     }
 
     #[test]

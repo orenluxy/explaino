@@ -20,8 +20,11 @@
 //! # TODO: needs a product decision, deliberately NOT invented here
 //! * **Public key.** No compiled-in update key exists in the repo ([`UPDATE_PUBLIC_KEY`] is `None`).
 //!   With no key the client is inert: no check, no install, no network.
-//! * **Setting "automatic updates".** `contracts::Settings` has no such field. The updater docs say
-//!   checks run only when the user setting is on. Until the field exists, the key is the only switch.
+//! * **Setting "automatic updates".** DONE: `Settings::auto_update` (default ON, an old file loads ON).
+//!   [`Hook`] reads it from the settings file before every check and every install
+//!   (`appcore::auto_update_enabled`, read-only). OFF: no check, no download, no install, and a
+//!   pending downloaded installer waits; the watchdog and `after_start` (tracking a just-installed
+//!   update) still run, they are not updates. The key is a second, independent switch.
 //! * **Previous version.** `Watchdog::track(version, previous)` needs the version the update replaced.
 //!   Nothing records it: `Pending` has no such field and the marker refuses unknown fields. This hook
 //!   passes `None`, so a failed update is pinned (never offered again) but never rolled back.
@@ -33,9 +36,12 @@
 //!   signature of the kept installer (like `Pending::verify`) before it runs it, and it must close the
 //!   check-to-run gap noted in `revert.rs` (hash then run are separate steps).
 //! * **Files.** The updater writes `updater-state.json`, `revert-watchdog.json`, `pending-update.json`
-//!   and `updates/` in the data folder. They are not in `appcore::EXTRA_OWNED_FILES`, so "delete
-//!   everything" reports them as unknown instead of removing them (`updates/` can hold installers up
-//!   to 1 GiB). OPEN PRODUCT DECISION: whether they join the list. This file changes no behaviour.
+//!   and `updates/` in the data folder. They are in `appcore::EXTRA_OWNED_FILES` / `EXTRA_OWNED_DIRS`
+//!   (a test pins the names to `crates/updater`), so "delete everything" removes them at once.
+//!   After a delete the watchdog has no state: `on_start` says `NotTracked`, so the next launch is
+//!   an ordinary launch, never a failed start and never a revert; `mark_healthy` and `mark_clean_exit`
+//!   do nothing without state. The update thread may write `updater-state.json` again at its next check
+//!   (about 12 h); that is a fresh state, not old data.
 
 /// The base64 line of the minisign public key compiled into the app. `None` until the key exists
 /// (docs/UPDATE-KEYS.md says it is compiled in; the build step that supplies it is not written).
@@ -138,6 +144,8 @@ mod real {
     #[derive(Debug, Clone, PartialEq, Eq)]
     pub enum InstallStep {
         NothingPending,
+        /// The user switched automatic updates off: nothing was checked, nothing runs.
+        Off,
         /// The installer did not verify with the compiled-in key. Nothing runs.
         NotVerified,
         /// The marker vanished between verify and launch (a later check cancelled it).
@@ -152,13 +160,25 @@ mod real {
         key: Option<PublicKey>,
         reverter: Box<dyn Reverter + Send + Sync>,
         launcher: Box<dyn InstallLauncher>,
+        /// The user's "automatic updates" switch, asked before every check and install.
+        auto_update: Box<dyn Fn() -> bool + Send + Sync>,
     }
 
     impl Hook {
         /// The production hook. `None` when `version_text` is not a version.
         pub fn open(data_dir: PathBuf, version_text: &str) -> Option<Hook> {
             let key = UPDATE_PUBLIC_KEY.and_then(|k| PublicKey::parse(k).ok());
-            Hook::with_parts(data_dir, version_text, key, Box::new(UnwiredReverter), Box::new(UnwiredLauncher))
+            let switch_dir = data_dir.clone();
+            Some(
+                Hook::with_parts(data_dir, version_text, key, Box::new(UnwiredReverter), Box::new(UnwiredLauncher))?
+                    .with_auto_update(Box::new(move || appcore::auto_update_enabled(&switch_dir))),
+            )
+        }
+
+        /// Replace the switch (the default is always ON). `open` installs the settings-file reader.
+        pub fn with_auto_update(mut self, f: Box<dyn Fn() -> bool + Send + Sync>) -> Hook {
+            self.auto_update = f;
+            self
         }
 
         pub fn with_parts(
@@ -169,7 +189,7 @@ mod real {
             launcher: Box<dyn InstallLauncher>,
         ) -> Option<Hook> {
             let running = crate::lifecycle::running_version(version_text)?.version;
-            Some(Hook { data_dir, running, key, reverter, launcher })
+            Some(Hook { data_dir, running, key, reverter, launcher, auto_update: Box::new(|| true) })
         }
 
         /// With a key the client runs; without one it is inert.
@@ -247,6 +267,10 @@ mod real {
             now: u64,
         ) -> Result<Option<CheckOutcome>, UpdateError> {
             let Some(key) = &self.key else { return Ok(None) };
+            // The one gate for every network use of the client: OFF means no request at all.
+            if !(self.auto_update)() {
+                return Ok(None);
+            }
             let storage = FileStorage::new(&self.data_dir);
             let u = updater::Updater {
                 installed: self.running.clone(),
@@ -264,11 +288,18 @@ mod real {
         /// updater lib.rs step 3: check once more, then run a verified pending installer.
         pub fn try_install(&self, now: u64) -> InstallStep {
             let Some(key) = &self.key else { return InstallStep::NothingPending };
+            if !(self.auto_update)() {
+                return InstallStep::Off;
+            }
             let _ = self.check_once(now); // offline: the marker stays and is verified below
             self.install_pending(key)
         }
 
         pub(crate) fn install_pending(&self, key: &PublicKey) -> InstallStep {
+            // A pending installer that was downloaded before the switch went OFF must not run.
+            if !(self.auto_update)() {
+                return InstallStep::Off;
+            }
             let Some(p) = pending::pending(&self.data_dir) else { return InstallStep::NothingPending };
             if p.version <= self.running || !p.verify(key) {
                 return InstallStep::NotVerified;
@@ -524,6 +555,112 @@ mod real {
             // The marker's signature is junk: `Pending::verify` must fail, so the launcher stays unused.
             assert_eq!(h.install_pending(h.key.as_ref().expect("key")), InstallStep::NotVerified);
             assert!(launched.lock().unwrap_or_else(|e| e.into_inner()).is_empty());
+        }
+
+        /// A network that counts its requests and always fails.
+        struct CountingFetch(std::cell::Cell<u32>);
+        impl Fetch for CountingFetch {
+            fn get(
+                &self,
+                _url: &updater::CheckedUrl,
+                _start: u64,
+                _max: u64,
+                _sink: &mut dyn updater::Sink,
+            ) -> Result<updater::fetch::FetchInfo, updater::fetch::FetchError> {
+                self.0.set(self.0.get() + 1);
+                Err(updater::fetch::FetchError::Transport("test".into()))
+            }
+        }
+
+        fn hook_with_switch(dir: &Path, on: Arc<std::sync::atomic::AtomicBool>) -> Hook {
+            hook(dir, "1.0.0", true).0.with_auto_update(Box::new(move || on.load(Ordering::SeqCst)))
+        }
+
+        #[test]
+        fn switched_off_the_client_makes_no_request_and_switched_on_it_does() {
+            let d = tempfile::tempdir().expect("tmp");
+            let on = Arc::new(std::sync::atomic::AtomicBool::new(false));
+            let h = hook_with_switch(d.path(), on.clone());
+            let fetch = CountingFetch(std::cell::Cell::new(0));
+            let ep = Endpoint::with_base("https://updates.example.org/");
+            assert!(matches!(h.check_with(&fetch, &NetguardPolicy, &ep, 1), Ok(None)));
+            assert_eq!(fetch.0.get(), 0, "OFF: no request at all");
+            assert!(!d.path().join(updater::storage::STATE_FILE).exists(), "OFF: nothing written either");
+            // The same hook, switch flipped ON: the check goes on to the URL guard, which refuses this
+            // undeclared host (a real request needs the declared update host; see the placeholder test below).
+            on.store(true, Ordering::SeqCst);
+            let r = h.check_with(&fetch, &NetguardPolicy, &ep, 1);
+            assert!(matches!(r, Err(UpdateError::Netguard(_))), "ON: the check ran and stopped at netguard: {r:?}");
+            assert_eq!(fetch.0.get(), 0, "netguard refuses before any request");
+        }
+
+        #[test]
+        fn switched_off_nothing_is_checked_and_a_pending_installer_is_not_run() {
+            let d = tempfile::tempdir().expect("tmp");
+            write_pending(d.path(), "1.2.0");
+            let launched = Arc::new(Mutex::new(Vec::new()));
+            let h = Hook::with_parts(
+                d.path().to_path_buf(),
+                "1.1.0",
+                Some(PublicKey::parse(SAMPLE_KEY).expect("key")),
+                Box::new(UnwiredReverter),
+                Box::new(Launcher(launched.clone())),
+            )
+            .expect("hook")
+            .with_auto_update(Box::new(|| false));
+            assert_eq!(h.try_install(1), InstallStep::Off);
+            assert_eq!(h.install_pending(h.key.as_ref().expect("key")), InstallStep::Off);
+            assert!(launched.lock().unwrap_or_else(|e| e.into_inner()).is_empty());
+            assert!(pending::pending(d.path()).is_some(), "the downloaded installer waits, untouched");
+            // Tracking an installed update is not an update action: it still runs.
+            write_pending(d.path(), "1.1.0");
+            assert_eq!(h.after_start(7), AfterStart::Tracked);
+        }
+
+        #[test]
+        fn the_open_hook_reads_the_switch_from_the_settings_file() {
+            let d = tempfile::tempdir().expect("tmp");
+            // Open needs a key to be enabled; the key is `None` in this build, so test the reader it installs.
+            let h = Hook::open(d.path().to_path_buf(), "1.0.0").expect("hook");
+            assert!((h.auto_update)(), "no settings file: ON");
+            std::fs::write(d.path().join("settings.json"), r#"{"schema_version":1,"auto_update":false}"#).expect("write");
+            assert!(!(h.auto_update)(), "the file says OFF");
+            std::fs::write(d.path().join("settings.json"), r#"{"schema_version":1}"#).expect("write");
+            assert!((h.auto_update)(), "an old file without the field: ON");
+        }
+
+        #[test]
+        fn the_delete_everything_names_match_the_files_the_updater_writes() {
+            use appcore::{EXTRA_OWNED_DIRS, EXTRA_OWNED_FILES};
+            for n in [updater::storage::STATE_FILE, pending::PENDING_FILE, updater::revert::WATCHDOG_FILE] {
+                assert!(EXTRA_OWNED_FILES.contains(&n), "{n} is written by the updater but not deleted by delete-everything");
+            }
+            assert!(EXTRA_OWNED_DIRS.contains(&pending::UPDATES_DIR));
+        }
+
+        #[test]
+        fn a_delete_everything_leaves_no_state_for_the_watchdog_to_count() {
+            // A tracked fresh update, then the user deletes everything: the next launch is an ordinary one.
+            let d = tempfile::tempdir().expect("tmp");
+            write_pending(d.path(), "1.1.0");
+            let (h, calls) = hook(d.path(), "1.1.0", false);
+            assert_eq!(h.after_start(5), AfterStart::Tracked);
+            assert!(watchdog_file(d.path()).is_some());
+            // What delete-everything does to the updater's names (its own tests prove it does exactly this).
+            for n in appcore::EXTRA_OWNED_FILES {
+                let _ = std::fs::remove_file(d.path().join(n));
+            }
+            for n in appcore::EXTRA_OWNED_DIRS {
+                let _ = std::fs::remove_dir_all(d.path().join(n));
+            }
+            assert!(watchdog_file(d.path()).is_none());
+            for _ in 0..5 {
+                assert!(matches!(h.on_start_outcome(), Ok(StartOutcome::NotTracked)));
+            }
+            assert_eq!(calls.load(Ordering::SeqCst), 0, "no revert");
+            assert!(h.mark_healthy().is_ok());
+            assert!(watchdog_file(d.path()).is_none(), "mark_healthy does not re-create the state");
+            assert!(FileStorage::new(d.path()).load().expect("state").blocked_up_to.is_none(), "no pin");
         }
 
         #[test]
