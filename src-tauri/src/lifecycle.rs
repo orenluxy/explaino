@@ -122,16 +122,20 @@ pub fn launch(p: &mut dyn LaunchPorts) -> LaunchEnd {
 }
 
 /// What closing a window (Alt+F4, taskbar) does. Windows are hidden, never destroyed (the app lives in
-/// the tray); the popup also ends its appcore session, as the `popup_close` command does.
+/// the tray); the popup also ends its appcore session, as the `popup_close` command does, and the preview
+/// cancels its pending request, as the page's Cancel button does (else the engine waits for a decision forever).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CloseAction {
     Hide,
     ClosePopupSessionThenHide,
+    ClosePreviewThenHide,
 }
 
 pub fn close_action(label: &str) -> CloseAction {
     if label == appcore::wire::names::POPUP {
         CloseAction::ClosePopupSessionThenHide
+    } else if label == appcore::wire::names::PREVIEW {
+        CloseAction::ClosePreviewThenHide
     } else {
         CloseAction::Hide
     }
@@ -264,9 +268,14 @@ mod tests {
     #[test]
     fn only_the_popup_ends_its_session_on_close() {
         assert_eq!(close_action("popup"), CloseAction::ClosePopupSessionThenHide);
-        for l in ["menu", "settings", "preview", "region", "wizard", "selftest"] {
+        for l in ["menu", "settings", "region", "wizard", "selftest"] {
             assert_eq!(close_action(l), CloseAction::Hide);
         }
+    }
+
+    #[test]
+    fn closing_the_preview_cancels_its_pending_request() {
+        assert_eq!(close_action("preview"), CloseAction::ClosePreviewThenHide);
     }
 
 

@@ -37,6 +37,7 @@ export interface TauriInternals {
   invoke(cmd: string, args?: Record<string, unknown>): Promise<unknown>;
   transformCallback(cb: (e: { payload: unknown }) => void, once?: boolean): number;
   unregisterCallback?(id: number): void;
+  metadata?: { currentWebview?: { label?: string } };
 }
 export interface TauriEventInternals {
   unregisterListener?(event: string, eventId: number): void;
@@ -54,7 +55,10 @@ export function createTauriBackend(g: TauriGlobals = globalThis as never): Backe
     invoke: <T>(cmd: string, args?: Record<string, unknown>) => t.invoke(cmd, args) as Promise<T>,
     async listen<T>(event: string, handler: (p: T) => void): Promise<Unlisten> {
       const cb = t.transformCallback((e) => handler(e.payload as T));
-      const id = (await t.invoke("plugin:event|listen", { event, target: { kind: "Any" }, handler: cb })) as number;
+      // A listener bound to this webview's own label: an event aimed at another webview is never delivered here.
+      const label = t.metadata?.currentWebview?.label;
+      const target = label ? { kind: "AnyLabel", label } : { kind: "Any" };
+      const id = (await t.invoke("plugin:event|listen", { event, target, handler: cb })) as number;
       return () => {
         // Same steps @tauri-apps/api takes: drop the JS-side callback (else it leaks), then tell the Rust side.
         // Which of the two JS hooks exists depends on the Tauri 2 minor; both are optional. UNVERIFIED on Windows.

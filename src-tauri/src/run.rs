@@ -17,6 +17,7 @@ use std::sync::Arc;
 
 use appcore::adapters::FileSettingsStore;
 use appcore::win_capturer::WinCapturer;
+use appcore::wire::PreviewDecision;
 use appcore::{App, Services};
 use tauri::{Manager, RunEvent, WindowEvent};
 
@@ -84,6 +85,19 @@ impl LaunchPorts for Ports {
                         if let Some(core) = window.try_state::<Arc<App>>() {
                             let core = Arc::clone(core.inner());
                             let _ = std::thread::Builder::new().name("popup-close".into()).spawn(move || core.popup_close());
+                        }
+                    }
+                    // Alt+F4 on the preview must cancel the pending request like the page's Cancel does, else the
+                    // engine keeps the captured image and waits. `preview_decide` ignores a request id that is no
+                    // longer pending, so a decision made at the same moment wins and this call is a no-op.
+                    if close_action(window.label()) == CloseAction::ClosePreviewThenHide {
+                        if let Some(core) = window.try_state::<Arc<App>>() {
+                            let core = Arc::clone(core.inner());
+                            let _ = std::thread::Builder::new().name("preview-close".into()).spawn(move || {
+                                if let Ok(pending) = core.preview_get() {
+                                    let _ = core.preview_decide(pending.request_id, PreviewDecision::Cancel, String::new());
+                                }
+                            });
                         }
                     }
                     let _ = window.hide();

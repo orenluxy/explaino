@@ -28,7 +28,7 @@ use shell::tray::{tray_menu, TrayAction, TrayEntry};
 use shell::{ShellEvent, ShellEvents};
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::TrayIconBuilder;
-use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, Wry};
+use tauri::{AppHandle, Emitter, EventTarget, Manager, PhysicalPosition, PhysicalSize, Wry};
 
 use crate::contract::{self, menu_open_payload, parse_payload, EV_MENU_OPEN, MENU, MENU_SIZE, POPUP, POPUP_SIZE, PREVIEW};
 use crate::hotkeys::{is_own_combo, RestartBackoff};
@@ -296,7 +296,7 @@ pub struct TauriEmitter(pub AppHandle);
 impl EventEmitter for TauriEmitter {
     fn emit(&self, window_label: &str, event_name: &str, payload_json: &str) {
         if let Some(v) = parse_payload(payload_json) {
-            let _ = self.0.emit_to(window_label, event_name, v);
+            let _ = self.0.emit_to(EventTarget::webview(window_label), event_name, v);
         }
     }
 }

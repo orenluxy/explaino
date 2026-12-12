@@ -60,4 +60,11 @@ describe("Tauri transport wire calls", () => {
     expect(internals.unregisterCallback).toHaveBeenCalledWith(1);
     expect(calls[1]).toEqual(["plugin:event|unlisten", { event: "menu_open", eventId: 77 }]);
   });
+
+  it("listen binds to the webview's own label when the metadata names it", async () => {
+    const { internals, calls } = fakeInternals();
+    const b = createTauriBackend({ __TAURI_INTERNALS__: { ...internals, metadata: { currentWebview: { label: "popup" } } } });
+    await b.listen("popup://turn", () => {});
+    expect(calls[0]).toEqual(["plugin:event|listen", { event: "popup://turn", target: { kind: "AnyLabel", label: "popup" }, handler: 1 }]);
+  });
 });

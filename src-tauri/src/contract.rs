@@ -537,17 +537,37 @@ mod tests {
     }
 
     #[test]
-    fn the_shared_capability_grants_exactly_the_two_event_permissions() {
+    fn the_shared_capability_grants_exactly_the_two_event_permissions_to_pages_that_listen() {
         let def = read_json(&format!("{}/capabilities/default.json", env!("CARGO_MANIFEST_DIR")));
         let allowed_keys: BTreeSet<String> =
             ["$schema", "identifier", "description", "windows", "permissions"].iter().map(|k| k.to_string()).collect();
         assert_eq!(keys_of(&def), allowed_keys, "default.json: unexpected keys (webviews, remote, local ...)");
         assert_eq!(def["permissions"], serde_json::json!(["core:event:allow-listen", "core:event:allow-unlisten"]));
-        // And it covers every window of the config, no more.
-        let labels: BTreeSet<String> =
-            conf()["app"]["windows"].as_array().expect("windows").iter().map(|w| w["label"].as_str().expect("label").to_string()).collect();
+        // And it covers exactly the windows whose page registers an event listener (`ui/<label>/` calls `listen`):
+        // a page with no listener gets no event permission (least privilege).
+        let labels: BTreeSet<String> = conf()["app"]["windows"]
+            .as_array()
+            .expect("windows")
+            .iter()
+            .map(|w| w["label"].as_str().expect("label").to_string())
+            .filter(|label| page_listens(label))
+            .collect();
+        assert!(!labels.is_empty());
         let windows: BTreeSet<String> = def["windows"].as_array().expect("windows").iter().map(|w| w.as_str().expect("str").to_string()).collect();
         assert_eq!(windows, labels);
+    }
+
+    /// True when a non-test source file under `ui/<label>/` calls `.listen`.
+    fn page_listens(label: &str) -> bool {
+        let dir = format!("{}/../ui/{label}", env!("CARGO_MANIFEST_DIR"));
+        let Ok(entries) = std::fs::read_dir(&dir) else { return false };
+        entries.filter_map(Result::ok).map(|e| e.path()).any(|p| {
+            let name = p.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+            name.ends_with(".ts")
+                && !name.contains(".test.")
+                && !name.starts_with("mock")
+                && std::fs::read_to_string(&p).map(|t| t.contains(".listen")).unwrap_or(false)
+        })
     }
 
     /// Product code of a source file: everything before its test module.
@@ -714,7 +734,8 @@ mod tests {
         let listed: Vec<&str> = cap["windows"].as_array().expect("windows").iter().filter_map(|w| w.as_str()).collect();
         for w in conf["app"]["windows"].as_array().expect("windows") {
             let label = w["label"].as_str().expect("label");
-            assert!(listed.contains(&label), "window {label} is missing from capabilities/default.json");
+            // Event permissions only for pages that listen (least privilege); the others invoke through their own commands file.
+            assert_eq!(listed.contains(&label), page_listens(label), "window {label}: capabilities/default.json must list it exactly when its page listens");
         }
         for label in [SETTINGS, SELFTEST, REGION, WIZARD, MENU, POPUP, PREVIEW] {
             assert!(

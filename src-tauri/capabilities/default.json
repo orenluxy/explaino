@@ -5,11 +5,7 @@
   "windows": [
     "popup",
     "menu",
-    "settings",
-    "preview",
-    "region",
-    "wizard",
-    "selftest"
+    "preview"
   ],
   "permissions": [
     "core:event:allow-listen",
