@@ -214,7 +214,7 @@ mod tests {
                 .filter_map(|p| {
                     let (n, ty) = p.split_once(':')?;
                     let ty = ty.trim();
-                    (!(ty.starts_with("Core<") || ty.starts_with("State<"))).then(|| n.trim().to_string())
+                    (!(ty.starts_with("Core<") || ty.starts_with("State<") || ty.starts_with("tauri::WebviewWindow"))).then(|| n.trim().to_string())
                 })
                 .collect();
             let mut body = String::new();

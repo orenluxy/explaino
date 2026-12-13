@@ -34,6 +34,7 @@ use crate::contract::{self, menu_open_payload, parse_payload, EV_MENU_OPEN, MENU
 use crate::hotkeys::{is_own_combo, RestartBackoff};
 use crate::lifecycle::Lifecycle;
 use crate::os;
+use crate::probe::{self, Request, V};
 
 const TRAY_ID: &str = "main";
 
@@ -119,8 +120,58 @@ impl Host {
             }
         }
         let s = self.settings();
-        let _ = self.build_tray(s.ui_language);
+        let tray = self.build_tray(s.ui_language);
+        probe::emit("tray", &[("ok", V::B(tray.is_ok()))]);
         self.restart_hotkeys(&s);
+        self.start_probe_requests();
+    }
+
+    /// Test probe only (see `probe.rs`): when the launch environment turned it on, a watcher runs the one word
+    /// found in `<probe file>.req`. Nothing starts when the probe is off. Every request goes through the same
+    /// code the user's action goes through; nothing here is a second way to do the work.
+    fn start_probe_requests(&self) {
+        let (Some(p), Some(me)) = (probe::active(), self.me.get().and_then(Weak::upgrade)) else { return };
+        let req = p.request_path();
+        let _ = std::thread::Builder::new().name("probe-requests".into()).spawn(move || loop {
+            std::thread::sleep(std::time::Duration::from_millis(500));
+            let Ok(text) = std::fs::read_to_string(&req) else { continue };
+            let _ = std::fs::remove_file(&req);
+            match probe::parse_request(&text) {
+                // The tray "Quit" item: its menu event is `ShellEvent::TrayAction(Quit)` into appcore, which calls `Host::quit`.
+                Some(Request::Quit) => {
+                    if let Some(events) = me.events.get() {
+                        events.on_event(ShellEvent::TrayAction(TrayAction::Quit));
+                    }
+                }
+                Some(Request::PreviewClose) => me.probe_preview_close(),
+                None => probe::emit("request_ignored", &[]),
+            }
+        });
+    }
+
+    /// Show the preview window, close it as Alt+F4 does (`CloseRequested`; the window handler hides it), and
+    /// report whether it is hidden afterwards and whether the process still runs (this line is its proof).
+    fn probe_preview_close(&self) {
+        self.on_ui(|app| {
+            let Some(w) = app.get_webview_window(PREVIEW) else {
+                probe::emit("preview_close", &[("found", V::B(false))]);
+                return;
+            };
+            let _ = w.show();
+            let shown = w.is_visible().unwrap_or(false);
+            let closed = w.close().is_ok();
+            let app = app.clone();
+            let _ = std::thread::Builder::new().name("probe-preview".into()).spawn(move || {
+                std::thread::sleep(std::time::Duration::from_millis(700));
+                let _ = app.clone().run_on_main_thread(move || {
+                    let visible = app.get_webview_window(PREVIEW).and_then(|w| w.is_visible().ok());
+                    probe::emit(
+                        "preview_close",
+                        &[("found", V::B(true)), ("shown", V::B(shown)), ("close_ok", V::B(closed)), ("hidden_after", V::B(visible == Some(false)))],
+                    );
+                });
+            });
+        });
     }
 
     fn build_tray(&self, lang: UiLanguage) -> tauri::Result<()> {
@@ -148,14 +199,26 @@ impl Host {
         *service = None; // unregisters and joins
         *self.state.registered.lock().unwrap_or_else(|e| e.into_inner()) = HotkeyConfig::default();
         if self.state.paused.load(Ordering::SeqCst) {
+            probe::emit("hotkeys", &[("result", V::S("paused"))]);
             return;
         }
-        let Ok(cfg) = parse_settings(&s.hotkey, s.region_hotkey.as_deref()) else { return };
-        let (Some(events), false) = (self.events.get().cloned(), cfg.bindings().is_empty()) else { return };
+        let Ok(cfg) = parse_settings(&s.hotkey, s.region_hotkey.as_deref()) else {
+            probe::emit("hotkeys", &[("result", V::S("parse_error"))]);
+            return;
+        };
+        let (Some(events), false) = (self.events.get().cloned(), cfg.bindings().is_empty()) else {
+            probe::emit("hotkeys", &[("result", V::S("none_set"))]);
+            return;
+        };
         // A conflict or an OS error leaves no hotkeys (all-or-nothing). TODO (product): tell the user.
-        if let Ok(svc) = HotkeyService::start(&cfg, events) {
-            *service = Some(svc);
-            *self.state.registered.lock().unwrap_or_else(|e| e.into_inner()) = cfg;
+        match HotkeyService::start(&cfg, events) {
+            Ok(svc) => {
+                probe::emit("hotkeys", &[("result", V::S("registered")), ("main", V::B(cfg.main.is_some())), ("region", V::B(cfg.region.is_some()))]);
+                *service = Some(svc);
+                *self.state.registered.lock().unwrap_or_else(|e| e.into_inner()) = cfg;
+            }
+            // Only the count of refused combinations: never the combinations or the OS text.
+            Err(errs) => probe::emit("hotkeys", &[("result", V::S("start_error")), ("errors", V::N(errs.len() as u64))]),
         }
     }
 
@@ -280,6 +343,7 @@ impl HostActions for Host {
     fn quit(&self) {
         // The only writer of the user-exit fact: a panic or an error path never gets here.
         self.state.life.mark_user_exit();
+        probe::emit("user_exit", &[]);
         self.app.exit(0);
     }
     fn app_version(&self) -> String {

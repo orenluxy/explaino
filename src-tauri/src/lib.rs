@@ -12,6 +12,7 @@
 pub mod contract;
 pub mod hotkeys;
 pub mod lifecycle;
+pub mod probe;
 pub mod updater;
 
 #[cfg(windows)]

@@ -327,16 +327,24 @@ mod real {
             let (hook, life) = (hook.clone(), life.clone());
             std::thread::Builder::new().name("health-timer".into()).spawn(move || {
                 // Poll: the pages may render after the first minute.
+                let mut due_seen = false;
                 for _ in 0..(24 * 3600 / 5) {
                     std::thread::sleep(Duration::from_secs(5));
-                    if life.healthy_allowed(updater::healthy_due(started, unix_now())) {
+                    let due = updater::healthy_due(started, unix_now());
+                    if due && !due_seen {
+                        due_seen = true;
+                        crate::probe::emit("healthy_due", &[("ui_ready", crate::probe::V::B(life.ui_ready()))]);
+                    }
+                    if life.healthy_allowed(due) {
+                        crate::probe::emit("healthy_allowed", &[]);
                         // A transient write error (a virus scanner holding the file) must not leave the launch unconfirmed.
-                        let _ = crate::lifecycle::retry_ok(
+                        let r = crate::lifecycle::retry_ok(
                             || hook.mark_healthy(),
                             std::thread::sleep,
                             crate::lifecycle::HEALTHY_TRIES,
                             crate::lifecycle::HEALTHY_RETRY_STEP,
                         );
+                        crate::probe::emit("healthy_marked", &[("ok", crate::probe::V::B(r.is_ok()))]);
                         return;
                     }
                 }

@@ -286,6 +286,23 @@ jobs:
         env:
           INSTALLER: ${{ steps.build.outputs.installer }}
         run: ./scripts/ci/install-smoke.ps1 -Installer $env:INSTALLER
+      # Runs the INSTALLED build with the test probe on (env var APPSMOKE_PROBE_FILE, src-tauri/src/probe.rs): hidden pages
+      # call ui_ready, health rule fires (~60 s), tray + hotkeys, quit via the tray path reaches RunEvent::Exit. Adds ~2 min.
+      # Runs after install-smoke, which leaves no app data behind (this script refuses to start if it finds some).
+      - name: App smoke (install, launch with probe, health, quit, uninstall)
+        id: appsmoke
+        if: steps.ui.outputs.present == 'true'
+        shell: pwsh
+        env:
+          INSTALLER: ${{ steps.build.outputs.installer }}
+        run: ./scripts/ci/app-smoke.ps1 -Installer $env:INSTALLER -OutDir "$env:RUNNER_TEMP/app-smoke"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() && steps.appsmoke.outcome == 'failure' }}
+        with:
+          name: app-smoke-${{ github.sha }}
+          path: ${{ runner.temp }}/app-smoke
+          if-no-files-found: warn
+          retention-days: 14
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         with:
