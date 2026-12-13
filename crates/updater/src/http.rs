@@ -1,15 +1,23 @@
 //! The real HTTP client (`ureq`, rustls; the same stack as `crates/providers`). Thin on purpose:
-//! it sends a plain GET with an optional `Range`, no cookies, no identifiers, follows no redirects
-//! (a redirect could leave the netguard allowlist) and enforces the byte cap while reading.
+//! it sends a plain GET with an optional `Range`, no cookies, no identifiers, and enforces the byte cap
+//! while reading. Redirects are followed by hand, at most [`MAX_REDIRECTS`] hops, and EVERY hop target
+//! must pass the URL policy (netguard: https, declared host, declared port) before any request is sent
+//! to it. A hop the policy refuses, a relative `Location`, or too many hops is `FetchError::Redirect`.
+//! (GitHub release assets answer with a 302 to a `*.githubusercontent.com` host.)
 
 use crate::fetch::{Fetch, FetchError, FetchInfo, Sink};
-use crate::policy::CheckedUrl;
+use crate::policy::{CheckedUrl, NetguardPolicy, UrlPolicy};
 use std::io::Read;
 use std::time::Duration;
 
 pub struct UreqFetch {
     agent: ureq::Agent,
+    /// Checks every redirect target. Production: the embedded netguard declaration.
+    policy: Box<dyn UrlPolicy + Send + Sync>,
 }
+
+/// Redirect hops followed per request (GitHub needs one).
+pub const MAX_REDIRECTS: usize = 3;
 
 impl Default for UreqFetch {
     fn default() -> Self {
@@ -28,6 +36,10 @@ impl UreqFetch {
     /// `deadline` bounds the whole request: connect, headers and the full body (a slow-drip server cannot
     /// hold the thread open for ever).
     pub fn with_deadline(deadline: Duration) -> UreqFetch {
+        Self::with_policy(deadline, Box::new(NetguardPolicy))
+    }
+
+    pub(crate) fn with_policy(deadline: Duration, policy: Box<dyn UrlPolicy + Send + Sync>) -> UreqFetch {
         let agent = ureq::AgentBuilder::new()
             .timeout(deadline)
             .redirects(0)
@@ -36,7 +48,7 @@ impl UreqFetch {
             .timeout_write(Duration::from_secs(30))
             .user_agent("updater/1")
             .build();
-        UreqFetch { agent }
+        UreqFetch { agent, policy }
     }
 }
 
@@ -50,14 +62,29 @@ fn parse_content_range(v: &str) -> Option<(u64, u64)> {
 
 impl Fetch for UreqFetch {
     fn get(&self, url: &CheckedUrl, start: u64, max_bytes: u64, sink: &mut dyn Sink) -> Result<FetchInfo, FetchError> {
-        let mut req = self.agent.get(&url.url).set("Accept-Encoding", "identity");
-        if start > 0 {
-            req = req.set("Range", &format!("bytes={start}-"));
-        }
-        let resp = match req.call() {
-            Ok(r) => r,
-            Err(ureq::Error::Status(code, _)) => return Err(FetchError::Status(code)),
-            Err(ureq::Error::Transport(t)) => return Err(FetchError::Transport(t.to_string())),
+        let mut current = url.url.clone();
+        let mut hops = 0usize;
+        let resp = loop {
+            let mut req = self.agent.get(&current).set("Accept-Encoding", "identity");
+            if start > 0 {
+                req = req.set("Range", &format!("bytes={start}-"));
+            }
+            let resp = match req.call() {
+                Ok(r) => r,
+                Err(ureq::Error::Status(code, _)) => return Err(FetchError::Status(code)),
+                Err(ureq::Error::Transport(t)) => return Err(FetchError::Transport(t.to_string())),
+            };
+            if !matches!(resp.status(), 301 | 302 | 303 | 307 | 308) {
+                break resp;
+            }
+            hops += 1;
+            if hops > MAX_REDIRECTS {
+                return Err(FetchError::Redirect);
+            }
+            // Only an absolute `Location` is followed; the policy sees the exact text that will be requested.
+            let next = resp.header("Location").map(str::trim).filter(|l| l.starts_with("https://") || l.starts_with("http://"));
+            let Some(next) = next else { return Err(FetchError::Redirect) };
+            current = self.policy.check(next).map_err(|_| FetchError::Redirect)?.url.clone();
         };
         let status = resp.status();
         if (300..400).contains(&status) {
@@ -195,6 +222,93 @@ mod tests {
         let (u, _h) = serve(|_| resp("302 Found", "Location: https://evil.example/x\r\n", b""));
         let mut out = Vec::new();
         assert_eq!(UreqFetch::new().get(&u, 0, 100, &mut out), Err(FetchError::Redirect));
+    }
+
+    /// Test policy: allows plain http to listed loopback ports only (netguard itself refuses loopback).
+    struct Loop(Vec<u16>);
+    impl crate::policy::Sealed for Loop {}
+    impl UrlPolicy for Loop {
+        fn check(&self, url: &str) -> Result<CheckedUrl, netguard::NetguardError> {
+            let port = url.strip_prefix("http://127.0.0.1:").and_then(|r| r.split('/').next()).and_then(|p| p.parse::<u16>().ok());
+            match port {
+                Some(p) if self.0.contains(&p) => Ok(CheckedUrl::new(ValidUrl {
+                    url: url.to_string(),
+                    scheme: Scheme::Http,
+                    host: "127.0.0.1".into(),
+                    port: p,
+                    path_and_query: "/f".into(),
+                    entry_id: "test".into(),
+                })),
+                _ => Err(netguard::NetguardError::Denied(netguard::DenyReason::HostNotAllowed)),
+            }
+        }
+    }
+
+    fn port_of(u: &CheckedUrl) -> u16 {
+        u.port
+    }
+
+    #[test]
+    fn redirect_to_an_allowed_host_is_followed_and_range_is_kept() {
+        let (target, th) = serve(|_| resp("206 Partial Content", "Content-Range: bytes 3-4/5\r\n", b"lo"));
+        let loc = target.url.clone();
+        let (first, fh) = serve(move |_| resp("302 Found", &format!("Location: {loc}\r\n"), b""));
+        let f = UreqFetch::with_policy(DEFAULT_DEADLINE, Box::new(Loop(vec![port_of(&target)])));
+        let mut out = b"hel".to_vec();
+        let info = f.get(&first, 3, 100, &mut out).unwrap();
+        assert!(info.resumed);
+        assert_eq!(out, b"hello");
+        assert!(fh.join().unwrap().to_ascii_lowercase().contains("range: bytes=3-"));
+        let second = th.join().unwrap().to_ascii_lowercase();
+        assert!(second.contains("range: bytes=3-"), "the target must get the Range header too");
+        assert!(!second.contains("cookie") && !second.contains("authorization") && !second.contains("referer"));
+    }
+
+    #[test]
+    fn redirect_to_a_host_the_policy_refuses_is_never_requested() {
+        // The target listens, but its port is not allowed: the connection must never be made.
+        let l = TcpListener::bind("127.0.0.1:0").unwrap();
+        l.set_nonblocking(true).unwrap();
+        let tport = l.local_addr().unwrap().port();
+        let (first, _h) = serve(move |_| resp("302 Found", &format!("Location: http://127.0.0.1:{tport}/f\r\n"), b""));
+        let f = UreqFetch::with_policy(DEFAULT_DEADLINE, Box::new(Loop(vec![])));
+        let mut out = Vec::new();
+        assert_eq!(f.get(&first, 0, 100, &mut out), Err(FetchError::Redirect));
+        assert!(l.accept().is_err(), "a refused hop must not be contacted");
+        // Production policy: a downgrade to http and an undeclared https host are both refused.
+        for loc in ["http://github.com/x", "https://evil.example/x", "https://github.com.evil.example/x", "/relative"] {
+            let (first, _h) = serve(move |_| resp("302 Found", &format!("Location: {loc}\r\n"), b""));
+            assert_eq!(UreqFetch::new().get(&first, 0, 100, &mut Vec::new()), Err(FetchError::Redirect), "{loc}");
+        }
+    }
+
+    #[test]
+    fn too_many_redirect_hops_are_refused() {
+        // A server that always redirects to itself.
+        let l = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = l.local_addr().unwrap().port();
+        let h = std::thread::spawn(move || {
+            let mut n = 0;
+            while n < MAX_REDIRECTS + 1 {
+                let (mut s, _) = l.accept().unwrap();
+                let mut b = [0u8; 1024];
+                let _ = s.read(&mut b);
+                let _ = s.write_all(&resp("302 Found", &format!("Location: http://127.0.0.1:{port}/f\r\n"), b""));
+                n += 1;
+            }
+            n
+        });
+        let first = CheckedUrl::new(ValidUrl {
+            url: format!("http://127.0.0.1:{port}/f"),
+            scheme: Scheme::Http,
+            host: "127.0.0.1".into(),
+            port,
+            path_and_query: "/f".into(),
+            entry_id: "test".into(),
+        });
+        let f = UreqFetch::with_policy(DEFAULT_DEADLINE, Box::new(Loop(vec![port])));
+        assert_eq!(f.get(&first, 0, 100, &mut Vec::new()), Err(FetchError::Redirect));
+        assert_eq!(h.join().unwrap(), MAX_REDIRECTS + 1);
     }
 
     #[test]

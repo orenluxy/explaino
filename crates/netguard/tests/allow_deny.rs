@@ -98,7 +98,6 @@ fn url_table() {
 #[test]
 fn placeholders_never_allow() {
     let g = guard(Channel::Direct);
-    assert_eq!(verdict(&g, "https://TBD-update-host/latest.json"), Err(R::PlaceholderHost));
     assert_eq!(verdict(&g, "https://tbd-alive-host/ping"), Err(R::PlaceholderHost));
     assert_eq!(verdict(&g, "https://TBD-chatgpt-signin-host/"), Err(R::PlaceholderHost));
 }
@@ -129,17 +128,30 @@ fn free_function_check_matches_guard() {
 
 #[test]
 fn store_channel_drops_direct_only_entries() {
-    // The update host is `direct` only, and a placeholder today: it must be refused in both
-    // channels, and the Store build must also refuse it for the channel reason once decided.
-    let json = netguard::DECLARATION_JSON.replace("\"host\": \"TBD-update-host\",\n      \"placeholder\": true,", "\"host\": \"updates.example.test\",");
-    let d = Declaration::parse(&json).unwrap();
+    // The update hosts (manifest page, release download, redirect target) are `direct` only: the
+    // Store build must refuse each of them for the channel reason.
+    let d = Declaration::parse(netguard::DECLARATION_JSON).unwrap();
     let direct = Guard::new(d.clone(), Channel::Direct);
     let store = Guard::new(d, Channel::Store);
-    assert!(direct.check_url("https://updates.example.test/latest.json").is_ok());
-    assert_eq!(
-        store.check_url("https://updates.example.test/latest.json"),
-        Err(NetguardError::Denied(R::ChannelExcluded))
-    );
+    for u in [
+        "https://orenluxy.github.io/p/stable/latest.json",
+        "https://github.com/o/r/releases/download/v1.0.0/a.exe",
+        "https://release-assets.githubusercontent.com/github-production-release-asset/1/x?sig=y",
+    ] {
+        assert!(direct.check_url(u).is_ok(), "{u}");
+        assert_eq!(store.check_url(u), Err(NetguardError::Denied(R::ChannelExcluded)), "{u}");
+    }
+    // Exactly these update hosts: look-alikes and sibling hosts stay refused.
+    for u in [
+        "https://objects.githubusercontent.com/x",
+        "https://raw.githubusercontent.com/x",
+        "https://api.github.com/x",
+        "https://github.com.evil.example/x",
+        "https://evil.github.io/x",
+        "http://github.com/x",
+    ] {
+        assert!(direct.check_url(u).is_err(), "{u}");
+    }
     // providers stay allowed in the Store build
     assert!(store.check_url("https://api.openai.com/v1").is_ok());
 }

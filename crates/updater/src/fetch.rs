@@ -8,7 +8,7 @@ use std::io::Write;
 pub enum FetchError {
     #[error("server answered HTTP {0}")]
     Status(u16),
-    #[error("the server redirected; redirects are not followed")]
+    #[error("the server redirected to an address that is not allowed (or too many redirects)")]
     Redirect,
     #[error("response is larger than the allowed {0} bytes")]
     TooLarge(u64),

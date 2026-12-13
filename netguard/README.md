@@ -24,7 +24,7 @@ the app may contact. Nothing else is allowed.
 
 ## Open items (as of 2026-12-05)
 
-- `TBD-update-host` and `TBD-alive-host` wait for the domain (decision D9). Replace the host, set `placeholder` to `false`, run the check.
+- `TBD-alive-host` waits for the domain (decision D9). The update hosts are decided (GitHub Pages + release assets, see docs/UPDATE-KEYS.md section 5). Replace the host, set `placeholder` to `false`, run the check.
 - `TBD-chatgpt-signin-host`: reserved, not in version 1.
 - Eight hosts are `host_verified: false`. Task S3 re-checks each against the provider's documentation.
 

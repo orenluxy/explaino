@@ -30,8 +30,8 @@ echo "== UI type check + tests"
 npm run check --silent
 npm test --silent
 
-echo "== release scripts tests (manifest builder, secret scanner)"
-node --test scripts/make-manifest.test.mjs scripts/ci/scan-secrets.test.mjs
+echo "== release scripts tests (manifest builder + re-sign guard, secret scanner, update hosts, pages publisher, published-release verifier)"
+node --test scripts/make-manifest.test.mjs scripts/ci/scan-secrets.test.mjs scripts/ci/check-update-hosts.test.mjs scripts/ci/pages.test.mjs scripts/ci/verify-published.test.mjs
 
 echo "== product-name allow-list"
 # The product name may appear only in these files (docs/BRAND-STRINGS.md lists them).

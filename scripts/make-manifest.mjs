@@ -12,6 +12,11 @@
 //       --version X.Y.Z --url https://... [--url ...] --signed-at <unix> --out latest.json
 //       [--previous prev-latest.json] [--rollout-percent 100] [--pause] [--min-safe-version X.Y.Z]
 //       [--allow-same-version]   (only to re-issue the SAME version with pause / rollout changed; never lower)
+//   node scripts/make-manifest.mjs resign --live <live latest.json> --signed-at <unix> --out latest.json [--live-sig <live latest.json.minisig>]
+//       the weekly re-sign (docs/UPDATE-KEYS.md section 6a): copies the live manifest and renews ONLY signed_at.
+//       Refuses anything else, by code: see resignManifest / assertOnlySignedAtChanged.
+//   node scripts/make-manifest.mjs verify-resign --live <live latest.json> --next <new latest.json>
+//       independent re-check of the file that is about to be signed: it must equal the live one except signed_at.
 // Exit codes: 0 ok, 1 refused (bad input / policy), 2 usage error.
 import { createHash } from 'node:crypto';
 import { readFileSync, writeFileSync, statSync } from 'node:fs';
@@ -137,6 +142,41 @@ export function buildManifest(o, previous = null, opts = {}) {
   return { schema: SCHEMA, channel, version, urls, sha256, size, signature, signed_at, pause, min_safe_version, rollout_percent };
 }
 
+// Re-sign guard. `live` is the manifest currently published; `next` is what is about to be signed.
+// Every field except signed_at must be identical (version, installer hash/size/signature, urls, pause, rollout, min_safe_version,
+// channel, schema), no field may be added or missing, and signed_at must move forward. This is what makes the weekly job
+// unable to publish a different version or installer: there is no input it could take them from.
+export function assertOnlySignedAtChanged(live, next) {
+  const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+  if (!isObj(live) || !isObj(next)) throw new Refusal('manifest is not a JSON object');
+  const keysOf = (o) => Object.keys(o).sort().join(',');
+  const want = [...FIELDS].sort().join(',');
+  if (keysOf(live) !== want) throw new Refusal(`live manifest fields are not exactly [${FIELDS.join(', ')}]`);
+  if (keysOf(next) !== want) throw new Refusal(`new manifest fields are not exactly [${FIELDS.join(', ')}]`);
+  for (const k of FIELDS) {
+    if (k === 'signed_at') continue;
+    if (JSON.stringify(live[k]) !== JSON.stringify(next[k])) throw new Refusal(`re-sign may change only signed_at, but \`${k}\` differs from the live manifest`);
+  }
+  if (!Number.isSafeInteger(next.signed_at) || !Number.isSafeInteger(live.signed_at) || next.signed_at <= live.signed_at) {
+    throw new Refusal(`signed_at must move forward (live ${live.signed_at}, new ${next.signed_at})`);
+  }
+}
+
+// The live manifest with a renewed signed_at. `liveSig` (text of its .minisig), when given, must carry the trusted comment
+// that belongs to this manifest. The caller verifies the live signature with the public key BEFORE calling this.
+export function resignManifest(live, signedAt, opts = {}, liveSig = null) {
+  if (live === null || typeof live !== 'object' || Array.isArray(live)) throw new Refusal('live manifest is not a JSON object');
+  if (liveSig !== null) {
+    const want = manifestComment(live.channel, live.version, live.signed_at);
+    const got = trustedCommentOf(liveSig);
+    if (got !== want) throw new Refusal(`live manifest signature trusted comment is ${JSON.stringify(got)}, expected ${JSON.stringify(want)}`);
+  }
+  // Full validation of the live content (installer signature comment vs sha256 and version, https urls, ranges ...).
+  const next = buildManifest({ ...live, signed_at: signedAt }, live, { allowSameVersion: true, now: opts.now });
+  assertOnlySignedAtChanged(live, next);
+  return next;
+}
+
 export function serialize(m) {
   // Fixed key order, trailing newline: the bytes that get signed are exactly the bytes published.
   const ordered = {};
@@ -212,7 +252,23 @@ export function main(argv) {
       console.log(`manifest ${a.out}: ${m.channel} ${m.version} size ${m.size} sha256 ${m.sha256} rollout ${m.rollout_percent}% pause ${m.pause}`);
       return 0;
     }
-    console.error('usage error: command must be comment-installer, comment-manifest or build');
+    if (cmd === 'resign') {
+      need('live', 'signed-at', 'out');
+      const liveText = readFileSync(a.live, 'utf8');
+      const live = JSON.parse(liveText);
+      const liveSig = a['live-sig'] ? readFileSync(a['live-sig'], 'utf8') : null;
+      const m = resignManifest(live, needInt(a, 'signed-at'), { now: Math.floor(Date.now() / 1000) }, liveSig);
+      writeFileSync(a.out, serialize(m));
+      console.log(`re-signed manifest ${a.out}: ${m.channel} ${m.version} signed_at ${live.signed_at} -> ${m.signed_at}; nothing else changed`);
+      return 0;
+    }
+    if (cmd === 'verify-resign') {
+      need('live', 'next');
+      assertOnlySignedAtChanged(JSON.parse(readFileSync(a.live, 'utf8')), JSON.parse(readFileSync(a.next, 'utf8')));
+      console.log('verify-resign: only signed_at differs');
+      return 0;
+    }
+    console.error('usage error: command must be comment-installer, comment-manifest, build, resign or verify-resign');
     return 2;
   } catch (e) {
     if (e instanceof Refusal) { console.error(`REFUSED: ${e.message}`); return 1; }

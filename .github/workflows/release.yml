@@ -1,10 +1,16 @@
 # Release pipeline for the direct-download channel. Owner: task U2 (PLAN section 18). The Store build is a different pipeline (section 22).
 # Every third-party action is pinned by full commit SHA; scripts/ci/check-pins.mjs enforces it (build.yml `pins` job).
-# Flow: build (Windows, NSIS) -> sign (Linux, minisign: installer, then manifest) -> secret-scan (logs + artifacts) -> publish (draft only).
+# Flow: build (Windows, NSIS) -> sign (Linux, minisign: installer, then manifest) -> secret-scan (logs + artifacts)
+#       -> publish (GitHub Release with the installer, THEN the manifest on the `gh-pages` branch that GitHub Pages serves)
+#       -> verify-published (downloads both from the public URLs and verifies them with the public key).
+# Hosting (decided 13/12/2026, docs/UPDATE-KEYS.md section 5a): manifests at <base>/<channel>/latest.json(.minisig) on GitHub Pages,
+# installers as GitHub Release assets. The base URL is compiled into the app (build step "Update base URL").
 # Dry run (workflow_dispatch with dry_run=true, the default): signs with a key generated inside the job, publishes nothing.
 # Real run (tag push, or dispatch with dry_run=false): runs the `sign` job in the GitHub Environment `release-signing` (required reviewers
 # + branch/tag restriction, set up once by the owner, see docs/UPDATE-KEYS.md section 2), needs the tagged commit to be on origin/main, and
-# needs secrets MINISIGN_KEY, MINISIGN_PASSWORD (store them as Environment secrets) and repo variables MINISIGN_PUBKEY, UPDATE_BASE_URL. No host is decided yet (open decision D-hosting): UPDATE_BASE_URL is that decision, not invented here.
+# needs secrets MINISIGN_KEY, MINISIGN_PASSWORD (store them as Environment secrets) and the repo variable MINISIGN_PUBKEY.
+# Optional repo variable UPDATE_BASE_URL overrides the default base URL (https://<owner>.github.io/<repo>).
+# The weekly re-sign of the live manifest is a separate workflow: resign-manifest.yml.
 # Contract of latest.json (agreed with crates/updater, task U1) and the key procedures: docs/UPDATE-KEYS.md.
 # Clients reject a manifest older than 14 days: a published manifest must be re-signed at least every 14 days (docs/UPDATE-KEYS.md section 6).
 name: release
@@ -84,6 +90,7 @@ jobs:
       installer_name: ${{ steps.build.outputs.installer_name }}
       sha256: ${{ steps.build.outputs.sha256 }}
       size: ${{ steps.build.outputs.size }}
+      update_base_url: ${{ steps.base.outputs.url }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -131,6 +138,25 @@ jobs:
       - name: Install UI dependencies
         shell: bash
         run: npm ci
+      # The address the app asks for updates. Compiled in (crates/updater/src/endpoint.rs reads UPDATE_BASE_URL at build time).
+      # Default: the free GitHub Pages address of this repo; the repo variable UPDATE_BASE_URL overrides it (a domain later).
+      # Its host must be an allowed host of the direct build (netguard/declaration.json): a real run fails otherwise, a dry run warns.
+      - name: Update base URL (compiled into the app)
+        id: base
+        shell: bash
+        env:
+          VAR_BASE: ${{ vars.UPDATE_BASE_URL }}
+          OWNER: ${{ github.repository_owner }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          if [ -n "$VAR_BASE" ]; then url="${VAR_BASE%/}"; else url="https://$(printf '%s' "$OWNER" | tr 'A-Z' 'a-z').github.io/${REPO#*/}"; fi
+          echo "update base URL: $url"
+          if ! node scripts/ci/check-update-hosts.mjs "$url"; then
+            if [ "$DRY_RUN" = true ]; then echo "::warning::dry run: base URL host is not in netguard/declaration.json; a real release would be refused"; else echo "::error::base URL host is not declared in netguard/declaration.json"; exit 1; fi
+          fi
+          echo "UPDATE_BASE_URL=$url" >> "$GITHUB_ENV"
+          echo "url=$url" >> "$GITHUB_OUTPUT"
       # Same build step as build.yml `bundle` (bundle.active forced on for this run only; --locked).
       # The install smoke stays in build.yml: it gates every push, this job only builds the release file.
       - name: Build NSIS installer
@@ -197,7 +223,8 @@ jobs:
           INSTALLER_NAME: ${{ needs.build.outputs.installer_name }}
           VERSION: ${{ needs.build.outputs.version }}
           ROLLOUT: ${{ github.event_name == 'workflow_dispatch' && inputs.rollout_percent || '100' }}
-          UPDATE_BASE_URL: ${{ vars.UPDATE_BASE_URL }}
+          BASE_URL: ${{ needs.build.outputs.update_base_url }}
+          REPO: ${{ github.repository }}
           REAL_PUBKEY: ${{ vars.MINISIGN_PUBKEY }}
           REAL_KEY: ${{ secrets.MINISIGN_KEY }}
           REAL_PW: ${{ secrets.MINISIGN_PASSWORD }}
@@ -216,7 +243,6 @@ jobs:
             cp "$K/pub" "$out/test-public.pub"
           else
             [ -n "$REAL_KEY" ] && [ -n "$REAL_PW" ] && [ -n "$REAL_PUBKEY" ] || { echo "::error::real release needs secrets MINISIGN_KEY, MINISIGN_PASSWORD and variable MINISIGN_PUBKEY"; exit 1; }
-            [ -n "$UPDATE_BASE_URL" ] || { echo "::error::real release needs variable UPDATE_BASE_URL (hosting is an open decision)"; exit 1; }
             printf '%s\n' "$REAL_KEY" > "$K/sec"
             printf '%s\n' "$REAL_PUBKEY" > "$K/pub"
             PW="$REAL_PW"
@@ -229,19 +255,19 @@ jobs:
           minisign -V -p "$K/pub" -m "$out/$INSTALLER_NAME" -x "$out/$INSTALLER_NAME.minisig" > /dev/null
           cp "$K/pub" "$RUNNER_TEMP/verify.pub"
 
-          # URL of the installer: the host is an open decision. Dry run may use the reserved .invalid placeholder.
-          enc="$(jq -rn --arg n "$INSTALLER_NAME" '$n|@uri')"
-          if [ -n "$UPDATE_BASE_URL" ]; then base="${UPDATE_BASE_URL%/}"; else base="https://updates.invalid"; fi
-          url="$base/$CHANNEL/$enc"
+          # The installer is a GitHub Release asset. GitHub rewrites unusual characters in asset names, so refuse them here.
+          [[ "$INSTALLER_NAME" =~ ^[A-Za-z0-9._-]+$ ]] || { echo "::error::installer name '$INSTALLER_NAME' has characters GitHub would rewrite in an asset name (allowed: letters, digits . _ -)"; exit 1; }
+          url="https://github.com/$REPO/releases/download/v$VERSION/$INSTALLER_NAME"
 
-          # Previous manifest on the channel: the new version must be higher. 404 = first release on this channel.
+          # Previous manifest on the channel (read from the gh-pages branch, the source of what Pages serves): the new version must be higher.
+          # Exit 3 = none yet (first release on this channel). Dry runs use no live state.
           prev_args=()
-          if [ -n "$UPDATE_BASE_URL" ]; then
-            code="$(curl -sS -o "$RUNNER_TEMP/prev.json" -w '%{http_code}' "$base/$CHANNEL/latest.json" || true)"
-            case "$code" in
-              200) prev_args=(--previous "$RUNNER_TEMP/prev.json"); echo "previous manifest found" ;;
-              404) echo "no previous manifest on channel $CHANNEL (first release)" ;;
-              *) echo "::error::could not read the previous manifest (HTTP $code); refusing to publish blind"; exit 1 ;;
+          if [ "$DRY_RUN" != true ]; then
+            rc=0; bash scripts/ci/pages.sh read "$CHANNEL" "$RUNNER_TEMP/prev" || rc=$?
+            case "$rc" in
+              0) prev_args=(--previous "$RUNNER_TEMP/prev/latest.json"); echo "previous manifest found" ;;
+              3) echo "no previous manifest on channel $CHANNEL (first release)" ;;
+              *) echo "::error::could not read the previous manifest (pages.sh exit $rc); refusing to publish blind"; exit 1 ;;
             esac
           fi
           signed_at="$(date +%s)"
@@ -410,28 +436,81 @@ jobs:
       - name: Scan logs and artifacts for key material
         run: node scripts/ci/scan-secrets.mjs scan/logs scan/artifacts
 
+  # Real runs only. Order matters: the installer goes public FIRST (GitHub Release), the manifest that points to it SECOND (gh-pages
+  # branch -> Pages). A client can never be told about an installer that does not exist yet.
+  # The group `manifest-publish` is shared with resign-manifest.yml: only one writer of the manifests at a time.
   publish:
-    name: publish (draft GitHub release only)
+    name: publish (GitHub Release, then manifest on Pages)
     needs: [build, sign, secret-scan]
     if: ${{ needs.sign.result == 'success' && needs.secret-scan.result == 'success' && !(github.event_name == 'workflow_dispatch' && inputs.dry_run) }}
     runs-on: ubuntu-24.04
     permissions:
       contents: write
+    concurrency:
+      group: manifest-publish
+      cancel-in-progress: false
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: release-${{ env.CHANNEL }}
           path: release-out
-      # Placeholder: this only attaches the files to a DRAFT release for a human to look at.
-      # Putting them on the channel host (latest.json at <UPDATE_BASE_URL>/<channel>/) waits for decision D-hosting (task U5).
-      - name: Attach to a draft GitHub release
+      # A release that already exists is never touched: replacing a published installer would break its hash in the live manifest.
+      - name: Publish the installer as a GitHub Release (not a draft)
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ needs.build.outputs.version }}
+          INSTALLER_NAME: ${{ needs.build.outputs.installer_name }}
           REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
           tag="v$VERSION"
-          flags=(--draft --title "$tag ($CHANNEL)" --notes "Draft. Channel $CHANNEL. Not on the update host yet." --target "$GITHUB_SHA")
+          if gh release view "$tag" --repo "$REPO" > /dev/null 2>&1; then echo "::error::release $tag already exists; refusing to change a published installer"; exit 1; fi
+          flags=(--title "$tag ($CHANNEL)" --notes "Channel $CHANNEL. The signed update manifest is on the update page; this release holds the installer and its signature." --target "$GITHUB_SHA")
           [ "$CHANNEL" = beta ] && flags+=(--prerelease)
-          gh release create "$tag" "${flags[@]}" --repo "$REPO" release-out/*
+          gh release create "$tag" "${flags[@]}" --repo "$REPO" "release-out/$INSTALLER_NAME" "release-out/$INSTALLER_NAME.minisig" release-out/SHA256SUMS
+      - name: Publish the manifest (gh-pages branch, served by GitHub Pages)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          PAGES_COMMIT_MSG: Manifest ${{ env.CHANNEL }} ${{ needs.build.outputs.version }}
+        run: |
+          set -euo pipefail
+          mkdir -p pub && cp release-out/latest.json release-out/latest.json.minisig pub/
+          bash scripts/ci/pages.sh write "$CHANNEL" pub
+
+  # Reads what is published from outside, like a client: waits for Pages, then checks the manifest signature, downloads the installer
+  # through the GitHub redirect, and checks hash, size and signature with the public key (repo variable MINISIGN_PUBKEY).
+  # A failure here means clients may be seeing a broken release: publish a manifest with pause=true (docs/UPDATE-KEYS.md section 6).
+  verify-published:
+    name: verify published (public URLs, public key)
+    needs: [build, publish]
+    if: ${{ needs.publish.result == 'success' }}
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22'
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-${{ env.CHANNEL }}
+          path: release-out
+      - name: Install minisign (pinned)
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq "minisign=$MINISIGN_APT_VERSION"
+          [ "$(dpkg-query -W -f='${Version}' minisign)" = "$MINISIGN_APT_VERSION" ] || { echo "::error::minisign package differs from the pin"; exit 1; }
+      - name: Verify the published release end to end
+        env:
+          PUBKEY: ${{ vars.MINISIGN_PUBKEY }}
+          BASE_URL: ${{ needs.build.outputs.update_base_url }}
+        run: |
+          set -euo pipefail
+          [ -n "$PUBKEY" ] || { echo "::error::repo variable MINISIGN_PUBKEY is empty"; exit 1; }
+          printf '%s\n' "$PUBKEY" > "$RUNNER_TEMP/verify.pub"
+          bash scripts/ci/verify-published.sh "$BASE_URL" "$CHANNEL" "$RUNNER_TEMP/verify.pub" release-out/latest.json

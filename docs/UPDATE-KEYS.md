@@ -29,9 +29,11 @@ minisign -G -p update.pub -s update.key
 1. GitHub, repo Settings, Environments, New environment: `release-signing`.
 2. Required reviewers: the owner (and nobody else by default). Every real signing run then waits for a click.
 3. Deployment branches and tags: allow only tags `v*.*.*` (and `main` if you ever dispatch from it). Nothing else may use the key.
-4. Add the two secrets above to this Environment. Add repo variables `MINISIGN_PUBKEY` and `UPDATE_BASE_URL` (the second only once the host is decided).
+4. Add the two secrets above to this Environment. Add the repo variable `MINISIGN_PUBKEY` (the public key text). `UPDATE_BASE_URL` is optional: without it the base is the GitHub Pages address (section 5a).
 
 Also enforced by the pipeline: a real run fails unless the tagged commit is on `origin/main`. Dry runs use no Environment and no real secret.
+
+**Second Environment, for the weekly re-sign (section 6a):** GitHub, Settings, Environments, New environment: `manifest-resign`. No required reviewer (nobody is there to click on a Monday). Deployment branches: only `main`. Secrets: `MINISIGN_KEY` and `MINISIGN_PASSWORD`, the same values as in `release-signing`, stored again here. This means the key now sits in two Environments; only the `resign` job of `resign-manifest.yml` can read the second copy, and that job can only renew `signed_at`.
 
 ## 3. Rotate the key (planned, no leak)
 
@@ -83,9 +85,33 @@ All fields are required. Unknown fields make the client reject the manifest.
 
 Written by `scripts/make-manifest.mjs build`, which refuses: a version not greater than the previous manifest's, `rollout_percent` outside 0..100, a missing or oversized signature, an installer signature whose trusted comment is wrong, a non-https url, `signed_at` outside the window clients accept, a manifest over 16 KiB. `comment-installer` and `comment-manifest` print the exact comment to sign with.
 
-**Freshness.** A client rejects a manifest whose `signed_at` is more than 14 days old, or more than 24 hours in the future. A published manifest must therefore be re-signed with a new `signed_at` at least every 14 days, even when nothing else changed (use `--allow-same-version`, section 6). Plan it as a recurring job once the host is decided (task U5); until then nothing does it, and clients stop updating 14 days after the last signing.
+**Freshness.** A client rejects a manifest whose `signed_at` is more than 14 days old, or more than 24 hours in the future. A published manifest must therefore be re-signed with a new `signed_at` at least every 14 days, even when nothing else changed. The weekly job does it (section 6a).
 
-Other release files: `<installer>.minisig`, `SHA256SUMS` (installer and `latest.json`). Not decided here: the release host (open decision D-hosting). `UPDATE_BASE_URL` is a repo variable until it is.
+Other release files: `<installer>.minisig`, `SHA256SUMS` (installer and `latest.json`).
+
+## 5a. Where the files live (decided 13/12/2026)
+
+- Manifests: GitHub Pages, from the branch `gh-pages` (root). `<base>/<channel>/latest.json` and `.minisig`. Base for now: `https://<owner>.github.io/<repo>`. `scripts/ci/pages.sh` is the only thing that writes the branch (one commit, no force push).
+- Installers and their `.minisig`: assets of the GitHub Release `vX.Y.Z`. The manifest `urls[0]` is `https://github.com/<owner>/<repo>/releases/download/vX.Y.Z/<installer>`. GitHub answers that with a redirect to `release-assets.githubusercontent.com`; the client follows it (at most 3 hops) and checks every hop against the allow-list before it connects. Installer file names may use only letters, digits, `.`, `_`, `-` (GitHub rewrites other characters); the pipeline refuses others.
+- Allow-list (`netguard/declaration.json`, direct build only): `orenluxy.github.io` (manifest), `github.com` (release download), `release-assets.githubusercontent.com` (redirect target). Nothing else, so `objects.githubusercontent.com` is refused. If GitHub changes the redirect host, updates stop until the app is updated with the new host: watch for it.
+- Compiled in: the release build sets `UPDATE_BASE_URL` (default above, repo variable overrides) and `crates/updater/src/endpoint.rs` reads it at build time. A build without it (developer builds, CI tests) is inert: it asks `TBD-update-host`, which netguard refuses. The base host must be a declared host (`scripts/ci/check-update-hosts.mjs`, run in the build job).
+- Publishing order in a real release: installer to the Release first, manifest to `gh-pages` second, then `verify-published` downloads both from the public URLs and verifies hash, size and both signatures with the public key. Failure there: publish a manifest with `pause: true` (section 6).
+- **A domain later** needs an app update first. Installed apps only talk to the hosts compiled into them. Sequence: (1) add the new host to the declaration and ship that app version through the old Pages address; (2) wait until most users have it; (3) only then move the manifests and change `UPDATE_BASE_URL`. Moving first strands every installed copy.
+- One-time owner settings: Settings, Pages, Source = "Deploy from a branch", branch `gh-pages`, folder `/ (root)` (the branch appears after the first publish or the first re-sign); Environments as in section 2.
+
+## 6a. The weekly re-sign (`resign-manifest.yml`)
+
+A client refuses a manifest older than 14 days, so a live manifest is renewed every Monday and on demand (Actions, resign-manifest, Run workflow), from `main` only. No human click.
+
+1. Reads the live manifest from `gh-pages`. None live yet: ends green with a note.
+2. Verifies it with the public key (never signs what the key did not sign), downloads its installer through the public URL and checks sha256, size and signature.
+3. `make-manifest.mjs resign` builds the new manifest: the live one with a new `signed_at`. The code compares every other field with the live manifest (`assertOnlySignedAtChanged`) and refuses on any difference or extra field. `verify-resign` repeats the check on the file about to be signed, and the publish job once more against the branch. Tests: `scripts/make-manifest.test.mjs`.
+4. Signs with the `manifest-resign` copy of the key, verifies, scans its own output, uploads. A separate job without secrets writes `gh-pages` and refuses if the branch changed since step 1 (a release in between). `verify-published` reads the result from the public URL.
+5. Failure: the run is red (GitHub mails the owner) and the job `alert` opens the issue "Update manifest re-sign FAILED".
+
+Pause, rollout and `min_safe_version` are kept as they are: a paused release stays paused. To change them use the by-hand command in section 6, then let the weekly job carry the result.
+
+Known risk: GitHub switches off scheduled workflows in a repo with no activity for 60 days. Every weekly run commits to `gh-pages`, which should count as activity; unproven until it has run for 2 months.
 
 ## 6. Roll back a bad release
 
@@ -94,15 +120,15 @@ Other release files: `<installer>.minisig`, `SHA256SUMS` (installer and `latest.
 3. Fix it: publish the last good code again as a **higher** version number. Clients never downgrade, so the old version number cannot be republished.
 4. Clients also keep the previous installer and revert themselves after three failed starts (task U3).
 
-The tool refuses to re-issue the same version. To pause or change `rollout_percent` for the version already live, run `node scripts/make-manifest.mjs build ... --signed-at <now> --previous <live latest.json> --allow-same-version [--pause]` by hand with the same installer and signature, then sign the new `latest.json` with minisign and publish both files. The pipeline itself does not do this yet (needs the host, task U5).
+The tool refuses to re-issue the same version. To pause or change `rollout_percent` for the version already live, run `node scripts/make-manifest.mjs build ... --signed-at <now> --previous <live latest.json> --allow-same-version [--pause]` by hand with the same installer and signature, then sign the new `latest.json` with minisign and publish both files. The weekly job (section 6a) does the same without `pause` changes, by itself.
 
 ## 7. Running the pipeline
 
 - Dry run: Actions, "release", Run workflow, `dry_run` checked. It signs with a key generated inside the job, verifies the signatures, proves that a changed file fails, and publishes nothing.
-- Real release: push a tag `vX.Y.Z` that equals the version in `src-tauri/tauri.conf.json` (a tag like `v1.2.3-beta.1` goes to `beta`, others to `stable`). The last job only attaches the files to a draft GitHub release until the host is decided.
+- Real release: push a tag `vX.Y.Z` that equals the version in `src-tauri/tauri.conf.json` (a tag like `v1.2.3-beta.1` goes to `beta`, others to `stable`). A real run publishes the Release and the manifest and then verifies the public URLs (section 5a).
 
 ## 8. Pinned tool, and known gaps
 
 - minisign is installed from the Ubuntu 24.04 package at the exact version `0.11-1` (`MINISIGN_APT_VERSION` in `release.yml`). The job fails if the installed version differs. Residual risk: the package itself is trusted through the Ubuntu archive signing, not through a hash kept in this repo. A tarball with a hash in the repo would remove that trust; chosen against for now because the signature format is the stable part: every release is also checked by the client's own verifier in CI.
 - The previous manifest (used to refuse a version that is not higher) is fetched over HTTPS without checking its signature. It only guards against mistakes, not attackers. Known gap.
-- Nothing yet re-signs the live manifest every 14 days (needs the host, task U5).
+- The weekly re-sign needs the `manifest-resign` Environment (section 2) and Pages switched on (section 5a). Until both exist it fails loudly or, with no live manifest, does nothing.

@@ -4,11 +4,13 @@ use netguard::{csp_connect_src, webview_connect_src, Channel};
 
 #[test]
 fn golden_direct_and_store() {
-    let expected = "https://api.anthropic.com https://api.openai.com \
+    let store = "https://api.anthropic.com https://api.openai.com \
 https://generativelanguage.googleapis.com https://api.deepseek.com https://openrouter.ai http://127.0.0.1:*";
-    // Placeholders (update host, alive host, ChatGPT sign-in) are not in the CSP until decided.
-    assert_eq!(csp_connect_src(Channel::Direct).unwrap(), expected);
-    assert_eq!(csp_connect_src(Channel::Store).unwrap(), expected);
+    // The update hosts (manifest page, release download, redirect target) are direct-only.
+    let direct = format!("{store} https://orenluxy.github.io https://github.com https://release-assets.githubusercontent.com");
+    // Placeholders (alive host, ChatGPT sign-in) are not in the CSP until decided.
+    assert_eq!(csp_connect_src(Channel::Direct).unwrap(), direct);
+    assert_eq!(csp_connect_src(Channel::Store).unwrap(), store);
 }
 
 #[test]

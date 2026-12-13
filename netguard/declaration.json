@@ -167,14 +167,13 @@
     },
     {
       "id": "update-check",
-      "host": "TBD-update-host",
-      "placeholder": true,
+      "host": "orenluxy.github.io",
       "provider": null,
       "channel": "direct",
-      "host_verified": false,
+      "host_verified": true,
       "purpose": {
-        "he": "בדיקת עדכון: קריאה אחת לקובץ סטטי וחתום שמכריז על הגרסה האחרונה, והורדת ההתקנה החתומה. קיים רק בגרסת ההורדה הישירה; גרסת Microsoft Store מתעדכנת דרך החנות והכתובת הזו לא נכללת בה.",
-        "en": "Update check: one request for a static signed file that announces the latest version, and the download of the signed installer. Exists only in the direct-download build; the Microsoft Store build updates through the Store and does not include this address."
+        "he": "בדיקת עדכון: קריאה אחת לקובץ סטטי וחתום (GitHub Pages) שמכריז על הגרסה האחרונה. קיים רק בגרסת ההורדה הישירה; גרסת Microsoft Store מתעדכנת דרך החנות והכתובת הזו לא נכללת בה.",
+        "en": "Update check: one request for a static signed file (GitHub Pages) that announces the latest version. Exists only in the direct-download build; the Microsoft Store build updates through the Store and does not include this address."
       },
       "data_sent": {
         "he": "כלום חוץ מבקשת גרסה. אין מזהה, אין תוכן, אין מזהה התקנה. השרת רואה כתובת IP וסוג הלקוח, כמו כל אתר.",
@@ -185,8 +184,54 @@
         "en": "At app start and about every 12 hours."
       },
       "how_to_switch_off": {
-        "he": "הגדרות, אודות: כבה עדכון אוטומטי. (הכתובת טרם נקבעה: ממתין לדומיין.)",
-        "en": "Settings, About: switch off automatic updates. (Address not decided yet: waiting for the domain.)"
+        "he": "הגדרות, אודות: כבה עדכון אוטומטי.",
+        "en": "Settings, About: switch off automatic updates."
+      }
+    },
+    {
+      "id": "update-download",
+      "host": "github.com",
+      "provider": null,
+      "channel": "direct",
+      "host_verified": true,
+      "purpose": {
+        "he": "הורדת ההתקנה החתומה של העדכון מקובצי ההוצאה (Release) של GitHub. ההתקנה נבדקת מול חתימה ומול גיבוב לפני שהיא רצה. קיים רק בגרסת ההורדה הישירה.",
+        "en": "Download of the signed update installer from the GitHub release files. The installer is checked against its signature and hash before it runs. Exists only in the direct-download build."
+      },
+      "data_sent": {
+        "he": "כלום חוץ מבקשת הקובץ. אין מזהה, אין תוכן, אין מזהה התקנה. השרת רואה כתובת IP וסוג הלקוח, כמו כל אתר.",
+        "en": "Nothing but the file request. No identifier, no content, no install id. The server sees an IP address and the client type, like any website."
+      },
+      "when": {
+        "he": "רק כשנמצא עדכון חדש וההתקנה ממתינה להורדה.",
+        "en": "Only when a new update is found and its installer waits to be downloaded."
+      },
+      "how_to_switch_off": {
+        "he": "הגדרות, אודות: כבה עדכון אוטומטי.",
+        "en": "Settings, About: switch off automatic updates."
+      }
+    },
+    {
+      "id": "update-download-cdn",
+      "host": "release-assets.githubusercontent.com",
+      "provider": null,
+      "channel": "direct",
+      "host_verified": true,
+      "purpose": {
+        "he": "GitHub מעביר את הורדת קובץ ההוצאה לכתובת האחסון שלו (הפניה). זו אותה הורדה של אותה התקנה חתומה, מכתובת אחרת של GitHub. קיים רק בגרסת ההורדה הישירה.",
+        "en": "GitHub redirects the release-file download to its own storage address. It is the same download of the same signed installer, from another GitHub address. Exists only in the direct-download build."
+      },
+      "data_sent": {
+        "he": "כלום חוץ מבקשת הקובץ. אין מזהה, אין תוכן, אין מזהה התקנה.",
+        "en": "Nothing but the file request. No identifier, no content, no install id."
+      },
+      "when": {
+        "he": "רק אחרי ההפניה מההורדה של עדכון חדש.",
+        "en": "Only after the redirect from the download of a new update."
+      },
+      "how_to_switch_off": {
+        "he": "הגדרות, אודות: כבה עדכון אוטומטי.",
+        "en": "Settings, About: switch off automatic updates."
       }
     },
     {

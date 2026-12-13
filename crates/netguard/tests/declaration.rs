@@ -17,7 +17,7 @@ fn msg(v: &serde_json::Value) -> String {
 #[test]
 fn embedded_declaration_is_valid() {
     let d = Declaration::parse(netguard::DECLARATION_JSON).unwrap();
-    assert_eq!(d.entries.len(), 9);
+    assert_eq!(d.entries.len(), 11);
     assert!(netguard::declaration().is_ok());
 }
 
@@ -112,7 +112,9 @@ fn host_rules() {
 #[test]
 fn placeholder_rules() {
     let mut v = real();
-    v["entries"][7]["host"] = "update.example.com".into();
+    // the alive-ping entry is still a placeholder: giving it a real host without clearing the flag is refused
+    let i = v["entries"].as_array().unwrap().iter().position(|e| e["id"] == "alive-ping").unwrap();
+    v["entries"][i]["host"] = "alive.example.com".into();
     assert!(msg(&v).contains("placeholder"));
 }
 

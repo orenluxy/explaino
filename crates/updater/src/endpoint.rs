@@ -1,10 +1,23 @@
-//! Where the manifest lives. Production: the host of the declared `update-check` entry, which is a
-//! `TBD-` placeholder until the domain is decided, so netguard refuses every request and the client
-//! stays inert. The test override exists only under the cargo feature `test-endpoint`.
+//! Where the manifest lives. Production: the base URL given at build time in the environment variable
+//! `UPDATE_BASE_URL` (release builds set it; see docs/UPDATE-KEYS.md). Its host must still be a declared,
+//! decided entry in netguard's declaration, or every request is refused. A build without the variable
+//! (every developer and CI test build) gets a `TBD-` host that netguard refuses, so the client stays inert
+//! and tests never touch the network. The test override exists only under the cargo feature `test-endpoint`.
 
 use crate::manifest::Channel;
 
 pub const UPDATE_ENTRY_ID: &str = "update-check";
+
+/// Compiled in by the release build. May carry a path (a project page on a shared host).
+const COMPILED_BASE: Option<&str> = option_env!("UPDATE_BASE_URL");
+
+/// Accept only a plain https base URL: no credentials, query or fragment, no spaces.
+fn usable_base(raw: &str) -> Option<String> {
+    let b = raw.trim().trim_end_matches('/');
+    let rest = b.strip_prefix("https://")?;
+    let ok = !rest.is_empty() && rest.is_ascii() && !rest.contains(['@', '?', '#', '\\', ' ']) && !rest.starts_with('/');
+    ok.then(|| b.to_string())
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Endpoint {
@@ -12,14 +25,16 @@ pub struct Endpoint {
 }
 
 impl Endpoint {
-    /// `https://<host of the update-check entry>`. Falls back to a refused placeholder if the entry is missing.
+    /// The compiled-in `UPDATE_BASE_URL`; otherwise a refused placeholder (client inert).
     pub fn production() -> Endpoint {
-        let host = netguard::declaration()
-            .ok()
-            .and_then(|d| d.entries.iter().find(|e| e.id == UPDATE_ENTRY_ID))
-            .map(|e| e.host.clone())
-            .unwrap_or_else(|| "TBD-update-host".to_string());
-        Endpoint { base: format!("https://{host}") }
+        Self::from_compiled(COMPILED_BASE)
+    }
+
+    fn from_compiled(compiled: Option<&str>) -> Endpoint {
+        match compiled.and_then(usable_base) {
+            Some(base) => Endpoint { base },
+            None => Endpoint { base: "https://TBD-update-host".to_string() },
+        }
     }
 
     pub fn with_base(base: &str) -> Endpoint {
@@ -102,7 +117,20 @@ mod tests {
     }
 
     #[test]
+    fn compiled_base_is_used_only_when_it_is_a_plain_https_url() {
+        let e = Endpoint::from_compiled(Some("https://h.example/project/"));
+        assert_eq!(e.manifest_url(Channel::Beta), "https://h.example/project/beta/latest.json");
+        for bad in ["", "http://h.example", "https://", "https:///x", "https://u@h.example", "https://h.example?x=1", "https://h.example/a b"] {
+            assert!(Endpoint::from_compiled(Some(bad)).manifest_url(Channel::Stable).contains("TBD-"), "{bad:?}");
+        }
+        assert!(Endpoint::from_compiled(None).manifest_url(Channel::Stable).contains("TBD-"));
+    }
+
+    #[test]
     fn production_endpoint_is_refused_while_the_host_is_a_placeholder() {
+        if COMPILED_BASE.is_some() {
+            return; // a release-style build with the variable set is not inert by design
+        }
         let e = Endpoint::production();
         assert!(e.manifest_url(Channel::Stable).contains("TBD-"));
         assert!(crate::policy::NetguardPolicy.check_pub(&e.manifest_url(Channel::Stable)).is_err());
