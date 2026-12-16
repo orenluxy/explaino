@@ -19,6 +19,8 @@ if [ -n "${GH_TOKEN:-}" ]; then
   git_auth+=(-c "http.extraheader=AUTHORIZATION: basic $b64")
 fi
 g() { git "${git_auth[@]}" "$@"; }
+# Only regular files count: a symlink on the branch (or in an input dir) must never be followed into some other file.
+regular() { [ -f "$1" ] && [ ! -L "$1" ]; }
 w="$(mktemp -d)"; trap 'rm -rf "$w"' EXIT
 
 have_branch=1
@@ -29,17 +31,22 @@ fi
 
 case "$mode" in
   read)
-    [ "$have_branch" = 1 ] && [ -f "$w/repo/$channel/latest.json" ] && [ -f "$w/repo/$channel/latest.json.minisig" ] || { echo "no manifest on $branch for channel $channel"; exit 3; }
+    if [ "$have_branch" = 1 ] && [ -L "$w/repo/$channel" ]; then echo "::error::$channel on $branch is a symlink; refusing" >&2; exit 1; fi
+    for f in latest.json latest.json.minisig; do
+      if [ -L "$w/repo/$channel/$f" ]; then echo "::error::$channel/$f on $branch is a symlink; refusing" >&2; exit 1; fi
+    done
+    [ "$have_branch" = 1 ] && regular "$w/repo/$channel/latest.json" && regular "$w/repo/$channel/latest.json.minisig" || { echo "no manifest on $branch for channel $channel"; exit 3; }
     mkdir -p "$dir"
     cp "$w/repo/$channel/latest.json" "$w/repo/$channel/latest.json.minisig" "$dir/"
     ;;
   write)
-    [ -s "$dir/latest.json" ] && [ -s "$dir/latest.json.minisig" ] || { echo "::error::$dir must hold latest.json and latest.json.minisig" >&2; exit 1; }
+    regular "$dir/latest.json" && regular "$dir/latest.json.minisig" && [ -s "$dir/latest.json" ] && [ -s "$dir/latest.json.minisig" ] || { echo "::error::$dir must hold latest.json and latest.json.minisig as regular files (no symlinks)" >&2; exit 1; }
     [ "$(stat -c %s "$dir/latest.json")" -le 16384 ] || { echo "::error::latest.json is over 16 KiB" >&2; exit 1; }
     if [ "$have_branch" = 0 ]; then
       mkdir -p "$w/repo"; git -C "$w/repo" init --quiet -b "$branch"; git -C "$w/repo" remote add origin "$remote"
     fi
     r="$w/repo"
+    [ ! -L "$r/$channel" ] || { echo "::error::$channel on $branch is a symlink; refusing" >&2; exit 1; }
     mkdir -p "$r/$channel"
     cp "$dir/latest.json" "$dir/latest.json.minisig" "$r/$channel/"
     : > "$r/.nojekyll"

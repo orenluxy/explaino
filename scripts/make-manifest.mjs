@@ -171,6 +171,11 @@ export function resignManifest(live, signedAt, opts = {}, liveSig = null) {
     const got = trustedCommentOf(liveSig);
     if (got !== want) throw new Refusal(`live manifest signature trusted comment is ${JSON.stringify(got)}, expected ${JSON.stringify(want)}`);
   }
+  // An expired manifest (clients already refuse it) is never revived by the automatic job: a human must release again.
+  // Otherwise a stale but validly signed manifest, put back by someone, would become fresh again (replay).
+  if (opts.now !== undefined && Number.isSafeInteger(live.signed_at) && opts.now - live.signed_at > MAX_AGE_SECS) {
+    throw new Refusal('live manifest is older than 14 days (already expired for clients): not re-signing it automatically');
+  }
   // Full validation of the live content (installer signature comment vs sha256 and version, https urls, ranges ...).
   const next = buildManifest({ ...live, signed_at: signedAt }, live, { allowSameVersion: true, now: opts.now });
   assertOnlySignedAtChanged(live, next);

@@ -1,18 +1,19 @@
 # Weekly re-sign of the LIVE update manifests (docs/UPDATE-KEYS.md section 6a). Owner: task U5.
 # Clients reject a manifest whose signed_at is older than 14 days, so something must renew it with no human click.
-# What this job may do: read the manifest that is live (branch gh-pages, served by GitHub Pages), prove it is the one the release key
-# signed, prove its installer is intact, and sign the SAME manifest again with a new signed_at. Nothing else.
+# What this workflow may do: read the manifest that is live (branch gh-pages, served by GitHub Pages) in a job WITHOUT secrets, prove it is
+# the one the release key signed, fresh (not older than 14 days) and not older than the newest GitHub Release of its channel, prove its
+# installer is intact; then, in the one job that holds the key and uses no network, sign the SAME manifest again with a new signed_at.
 # What it can not do, by code (scripts/make-manifest.mjs `resign` + `verify-resign`, tested in scripts/make-manifest.test.mjs): publish a
 # different version, installer, url, hash, size, pause, rollout or min_safe_version. It refuses if any field but signed_at differs.
 # Key: a SEPARATE GitHub Environment `manifest-resign` (no required reviewer, deployment branch main only) with its own copy of the secrets
-# MINISIGN_KEY and MINISIGN_PASSWORD. Only job `resign` has them. Public key: repo variable MINISIGN_PUBKEY.
+# MINISIGN_KEY and MINISIGN_PASSWORD. Only job `resign` has them (it fetches nothing). Public key: repo variable MINISIGN_PUBKEY.
 # Failure is loud: the job fails (GitHub mails the owner), and job `alert` opens an issue.
 # Every third-party action is pinned by full commit SHA (scripts/ci/check-pins.mjs).
 name: resign-manifest
 
 on:
   schedule:
-    - cron: '23 5 * * 1'   # every Monday 05:23 UTC; clients accept a manifest for 14 days, so one missed run is survivable
+    - cron: '47 3 * * 2'   # every Tuesday 03:47 UTC (off the busy top of the hour); clients accept a manifest for 14 days, so one missed run is survivable
   workflow_dispatch:
 
 permissions:
@@ -22,12 +23,14 @@ env:
   MINISIGN_APT_VERSION: '0.11-1'   # same pin as release.yml
 
 jobs:
-  resign:
-    name: re-sign live manifests (minisign)
+  # No Environment, no secrets. Everything read from outside (branch, releases API, installer download) happens here.
+  fetch:
+    name: read and check live manifests (no secrets)
     runs-on: ubuntu-24.04
-    environment: manifest-resign
+    permissions:
+      contents: read
     outputs:
-      found: ${{ steps.sign.outputs.found }}
+      found: ${{ steps.live.outputs.found }}
     steps:
       - name: Only from main
         run: |
@@ -43,20 +46,18 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y -qq "minisign=$MINISIGN_APT_VERSION"
           [ "$(dpkg-query -W -f='${Version}' minisign)" = "$MINISIGN_APT_VERSION" ] || { echo "::error::minisign package differs from the pin"; exit 1; }
-      # The only step that holds the private key. Key file in RUNNER_TEMP, mode 600, removed on exit. Password on stdin only. No `set -x`.
-      - name: Check live manifests, re-sign, verify
-        id: sign
+      - name: Read live manifests and check them
+        id: live
         env:
           GITHUB_REPOSITORY: ${{ github.repository }}
-          REAL_PUBKEY: ${{ vars.MINISIGN_PUBKEY }}
-          REAL_KEY: ${{ secrets.MINISIGN_KEY }}
-          REAL_PW: ${{ secrets.MINISIGN_PASSWORD }}
+          GH_TOKEN: ${{ github.token }}
+          PUBKEY: ${{ vars.MINISIGN_PUBKEY }}
         run: |
           set -euo pipefail
-          umask 077
-          [ -n "$REAL_PUBKEY" ] || { echo "::error::repo variable MINISIGN_PUBKEY is empty"; exit 1; }
-          K="$RUNNER_TEMP/keys"; mkdir -p "$K"; trap 'rm -rf "${K:?}"' EXIT
-          printf '%s\n' "$REAL_PUBKEY" > "$K/pub"
+          [ -n "$PUBKEY" ] || { echo "::error::repo variable MINISIGN_PUBKEY is empty"; exit 1; }
+          printf '%s\n' "$PUBKEY" > "$RUNNER_TEMP/pub"
+          gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --paginate --slurp > "$RUNNER_TEMP/releases.json"
+          mkdir -p live
           found=false
           for ch in stable beta; do
             rc=0; bash scripts/ci/pages.sh read "$ch" "live/$ch" || rc=$?
@@ -65,58 +66,109 @@ jobs:
             found=true
             m="live/$ch/latest.json"; s="live/$ch/latest.json.minisig"
             inst="$RUNNER_TEMP/installer-$ch.bin"; isig="$RUNNER_TEMP/installer-$ch.minisig"
-            # 1. The live manifest must be one the release key signed (never sign what an attacker could have put on the branch).
-            minisign -V -p "$K/pub" -m "$m" -x "$s" > /dev/null || { echo "::error::channel $ch: live manifest signature does not verify with MINISIGN_PUBKEY; NOT re-signing"; exit 1; }
+            # 1. A manifest the release key signed (never pass on what someone else could have put on the branch).
+            minisign -V -p "$RUNNER_TEMP/pub" -m "$m" -x "$s" > /dev/null || { echo "::error::channel $ch: live manifest signature does not verify with MINISIGN_PUBKEY; NOT re-signing"; exit 1; }
             read -r ver sig_at url sha size < <(node -e '
               const m=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));
               require("fs").writeFileSync(process.argv[2], m.signature);
               console.log([m.version, m.signed_at, m.urls[0], m.sha256, m.size].join(" "));' "$m" "$isig")
+            # 2. Not expired: an expired manifest is never revived automatically (replay). A person releases again.
             age=$(( $(date +%s) - sig_at ))
             echo "channel $ch: live version $ver, signed $((age/86400)) days ago"
-            [ "$age" -le $((10*86400)) ] || echo "::warning::channel $ch: the live manifest was older than 10 days: a weekly run was missed (clients refuse it after 14 days)"
-            # 2. Its installer must still be there and intact (a re-signed manifest for a broken installer helps nobody).
+            [ "$age" -le $((14*86400)) ] || { echo "::error::channel $ch: the live manifest is older than 14 days (clients already refuse it). NOT re-signing automatically; publish a release or re-sign by hand (docs/UPDATE-KEYS.md section 6)"; exit 1; }
+            # 3. Not older than the newest GitHub Release of this channel (replay of an old, validly signed manifest).
+            node scripts/ci/newest-release.mjs "$RUNNER_TEMP/releases.json" "$ch" "$ver"
+            # 4. Its installer is still there and intact.
             node scripts/ci/check-update-hosts.mjs "$url"
             eff="$(curl -fsSL --proto '=https' --proto-redir '=https' --max-redirs 3 --connect-timeout 15 --max-time 1800 -o "$inst" -w '%{url_effective}' "$url")" || { echo "::error::channel $ch: cannot download the live installer $url"; exit 1; }
             node scripts/ci/check-update-hosts.mjs "$eff"
             [ "$(sha256sum "$inst" | cut -d' ' -f1)" = "$sha" ] || { echo "::error::channel $ch: live installer sha256 differs from the manifest"; exit 1; }
             [ "$(stat -c %s "$inst")" = "$size" ] || { echo "::error::channel $ch: live installer size differs from the manifest"; exit 1; }
-            minisign -V -p "$K/pub" -m "$inst" -x "$isig" > /dev/null || { echo "::error::channel $ch: live installer signature does not verify"; exit 1; }
-            rm -f "$inst"
-            # 3. Renew signed_at and nothing else; check again independently; sign; verify.
-            printf '%s\n' "$REAL_KEY" > "$K/sec"
+            minisign -V -p "$RUNNER_TEMP/pub" -m "$inst" -x "$isig" > /dev/null || { echo "::error::channel $ch: live installer signature does not verify"; exit 1; }
+            rm -f "${inst:?}"
+          done
+          echo "found=$found" >> "$GITHUB_OUTPUT"
+          if [ "$found" = false ]; then echo "No manifest is live on any channel yet: nothing to do (this is fine before the first release)." | tee -a "$GITHUB_STEP_SUMMARY"; fi
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ steps.live.outputs.found == 'true' }}
+        with:
+          name: live
+          path: live/
+          if-no-files-found: error
+          retention-days: 7
+
+  # The only job with the key. It reads the checked live files from the artifact and uses no network.
+  resign:
+    name: re-sign live manifests (minisign)
+    needs: [fetch]
+    if: ${{ needs.fetch.outputs.found == 'true' }}
+    runs-on: ubuntu-24.04
+    environment: manifest-resign
+    steps:
+      - name: Only from main
+        run: |
+          [ "$GITHUB_REF" = refs/heads/main ] || { echo "::error::re-sign runs only from main (this is $GITHUB_REF)"; exit 1; }
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22'
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: live
+          path: live
+      - name: Install minisign (pinned)
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq "minisign=$MINISIGN_APT_VERSION"
+          [ "$(dpkg-query -W -f='${Version}' minisign)" = "$MINISIGN_APT_VERSION" ] || { echo "::error::minisign package differs from the pin"; exit 1; }
+      # Key file in RUNNER_TEMP, mode 600, removed on exit. Password on stdin only. No `set -x`.
+      - name: Re-sign (signed_at only), verify
+        env:
+          REAL_PUBKEY: ${{ vars.MINISIGN_PUBKEY }}
+          REAL_KEY: ${{ secrets.MINISIGN_KEY }}
+          REAL_PW: ${{ secrets.MINISIGN_PASSWORD }}
+        run: |
+          set -euo pipefail
+          umask 077
+          [ -n "$REAL_PUBKEY" ] && [ -n "$REAL_KEY" ] && [ -n "$REAL_PW" ] || { echo "::error::MINISIGN_PUBKEY, MINISIGN_KEY and MINISIGN_PASSWORD must all be set (Environment manifest-resign)"; exit 1; }
+          K="$RUNNER_TEMP/keys"; mkdir -p "$K"; trap 'rm -rf "${K:?}"' EXIT
+          printf '%s\n' "$REAL_PUBKEY" > "$K/pub"
+          printf '%s\n' "$REAL_KEY" > "$K/sec"
+          n=0
+          for ch in stable beta; do
+            m="live/$ch/latest.json"; s="live/$ch/latest.json.minisig"
+            [ -f "$m" ] || continue
+            minisign -V -p "$K/pub" -m "$m" -x "$s" > /dev/null || { echo "::error::channel $ch: live manifest does not verify; NOT re-signing"; exit 1; }
+            ver="$(node -e 'console.log(JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")).version)' "$m")"
             now="$(date +%s)"
             mkdir -p "new/$ch"
             node scripts/make-manifest.mjs resign --live "$m" --live-sig "$s" --signed-at "$now" --out "new/$ch/latest.json"
             node scripts/make-manifest.mjs verify-resign --live "$m" --next "new/$ch/latest.json"
             mc="$(node scripts/make-manifest.mjs comment-manifest --channel "$ch" --version "$ver" --signed-at "$now")"
             printf '%s\n' "$REAL_PW" | minisign -S -s "$K/sec" -m "new/$ch/latest.json" -x "new/$ch/latest.json.minisig" -t "$mc" > /dev/null
-            rm -f "$K/sec"
             minisign -V -p "$K/pub" -m "new/$ch/latest.json" -x "new/$ch/latest.json.minisig" > /dev/null
-            echo "channel $ch: re-signed version $ver, signed_at $sig_at -> $now"
+            echo "channel $ch: re-signed version $ver with a new signed_at"
+            n=$((n+1))
           done
-          echo "found=$found" >> "$GITHUB_OUTPUT"
-          if [ "$found" = false ]; then echo "No manifest is live on any channel yet: nothing to do (this is fine before the first release)." | tee -a "$GITHUB_STEP_SUMMARY"; fi
+          [ "$n" -ge 1 ] || { echo "::error::no live manifest in the artifact"; exit 1; }
       - name: Scan own output for key material (exact needles)
         env:
           MINISIGN_KEY: ${{ secrets.MINISIGN_KEY }}
           MINISIGN_PASSWORD: ${{ secrets.MINISIGN_PASSWORD }}
-        run: |
-          mkdir -p new live
-          node scripts/ci/scan-secrets.mjs new live
+        run: node scripts/ci/scan-secrets.mjs new live
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: ${{ steps.sign.outputs.found == 'true' }}
         with:
           name: resigned
-          path: |
-            new/
-            live/
+          path: new/
           if-no-files-found: error
           retention-days: 7
 
   # Fail-closed leak gate, same as release.yml: reads the log of every finished job and every artifact.
   secret-scan:
     name: secret scan (logs and artifacts)
-    needs: [resign]
+    needs: [fetch, resign]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-24.04
     permissions:
@@ -151,12 +203,14 @@ jobs:
       - name: Scan logs and artifacts for key material
         run: node scripts/ci/scan-secrets.mjs scan/logs scan/artifacts
 
-  # Writes the re-signed files to the gh-pages branch. No secrets here. The branch must still hold exactly the manifest this run started
-  # from: if a release was published in between, this fails instead of overwriting it.
+  # Writes the re-signed files to the gh-pages branch. No key here, but the public key: the new manifest is verified once more before it
+  # is written. The branch must still hold exactly the manifest AND signature this run started from: if a release was published in
+  # between, this fails instead of overwriting it. The group `manifest-publish` is shared with release.yml; GitHub keeps one waiting run
+  # per group and drops older waiting ones, so a dropped run is simply run again (safe: nothing changes if nothing is new).
   publish:
     name: publish re-signed manifests (Pages)
-    needs: [resign, secret-scan]
-    if: ${{ needs.resign.outputs.found == 'true' && needs.resign.result == 'success' && needs.secret-scan.result == 'success' }}
+    needs: [fetch, resign, secret-scan]
+    if: ${{ needs.resign.result == 'success' && needs.secret-scan.result == 'success' }}
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -172,20 +226,35 @@ jobs:
           node-version: '22'
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
+          name: live
+          path: live
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
           name: resigned
-          path: resigned
+          path: new
+      - name: Install minisign (pinned)
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq "minisign=$MINISIGN_APT_VERSION"
+          [ "$(dpkg-query -W -f='${Version}' minisign)" = "$MINISIGN_APT_VERSION" ] || { echo "::error::minisign package differs from the pin"; exit 1; }
       - name: Publish each re-signed channel
         env:
           GH_TOKEN: ${{ github.token }}
           GITHUB_REPOSITORY: ${{ github.repository }}
+          PUBKEY: ${{ vars.MINISIGN_PUBKEY }}
         run: |
           set -euo pipefail
+          [ -n "$PUBKEY" ] || { echo "::error::repo variable MINISIGN_PUBKEY is empty"; exit 1; }
+          printf '%s\n' "$PUBKEY" > "$RUNNER_TEMP/pub"
           for ch in stable beta; do
-            [ -f "resigned/new/$ch/latest.json" ] || { echo "channel $ch: nothing re-signed"; continue; }
+            [ -f "new/$ch/latest.json" ] || { echo "channel $ch: nothing re-signed"; continue; }
+            minisign -V -p "$RUNNER_TEMP/pub" -m "new/$ch/latest.json" -x "new/$ch/latest.json.minisig" > /dev/null || { echo "::error::channel $ch: the new manifest does not verify with MINISIGN_PUBKEY; not publishing"; exit 1; }
             bash scripts/ci/pages.sh read "$ch" "now/$ch"
-            cmp -s "now/$ch/latest.json" "resigned/live/$ch/latest.json" || { echo "::error::channel $ch: the manifest on gh-pages changed while this run was working (a release?). Not overwriting it; run again."; exit 1; }
-            node scripts/make-manifest.mjs verify-resign --live "now/$ch/latest.json" --next "resigned/new/$ch/latest.json"
-            PAGES_COMMIT_MSG="Re-sign $ch manifest (signed_at only)" bash scripts/ci/pages.sh write "$ch" "resigned/new/$ch"
+            for f in latest.json latest.json.minisig; do
+              cmp -s "now/$ch/$f" "live/$ch/$f" || { echo "::error::channel $ch: $f on gh-pages changed while this run was working (a release?). Not overwriting it; run again."; exit 1; }
+            done
+            node scripts/make-manifest.mjs verify-resign --live "now/$ch/latest.json" --next "new/$ch/latest.json"
+            PAGES_COMMIT_MSG="Re-sign $ch manifest (signed_at only)" bash scripts/ci/pages.sh write "$ch" "new/$ch"
           done
 
   verify-published:
@@ -203,7 +272,7 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: resigned
-          path: resigned
+          path: new
       - name: Install minisign (pinned)
         run: |
           sudo apt-get update -qq
@@ -220,14 +289,14 @@ jobs:
           if [ -n "$VAR_BASE" ]; then base="${VAR_BASE%/}"; else base="https://$(printf '%s' "$OWNER" | tr 'A-Z' 'a-z').github.io/${REPO#*/}"; fi
           printf '%s\n' "$PUBKEY" > "$RUNNER_TEMP/verify.pub"
           for ch in stable beta; do
-            [ -f "resigned/new/$ch/latest.json" ] || continue
-            bash scripts/ci/verify-published.sh "$base" "$ch" "$RUNNER_TEMP/verify.pub" "resigned/new/$ch/latest.json"
+            [ -f "new/$ch/latest.json" ] || continue
+            bash scripts/ci/verify-published.sh "$base" "$ch" "$RUNNER_TEMP/verify.pub" "new/$ch/latest.json"
           done
 
   # Loud failure: an issue in the repo (the owner is notified), in addition to the failed run itself.
   alert:
     name: alert (open an issue on failure)
-    needs: [resign, secret-scan, publish, verify-published]
+    needs: [fetch, resign, secret-scan, publish, verify-published]
     if: ${{ always() && contains(needs.*.result, 'failure') }}
     runs-on: ubuntu-24.04
     permissions:

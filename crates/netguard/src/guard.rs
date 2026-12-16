@@ -202,6 +202,10 @@ impl Guard {
             if e.placeholder || !e.channel.active_in(self.channel) {
                 continue;
             }
+            // The update hosts are used by the Rust updater only; the webview never gets them.
+            if e.id.starts_with("update-") {
+                continue;
+            }
             let r = e.port_range();
             let port = if r.min != r.max {
                 ":*".to_string()

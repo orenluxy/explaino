@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, writeFileSync, readFileSync, existsSync, mkdirSync } from 'node:fs';
+import { mkdtempSync, writeFileSync, readFileSync, existsSync, mkdirSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -68,4 +68,23 @@ test('a push the remote rejects (for example a non-fast-forward) fails and chang
   assert.notEqual(r.status, 0);
   assert.equal(git(remote, 'show', 'gh-pages:beta/latest.json').stdout, 'A\n');
   void d;
+});
+
+test('symlinks are refused on read (branch) and on write (input dir)', () => {
+  const { d, remote, put, env } = setup();
+  // a branch whose latest.json is a symlink to another file
+  const w = join(d, 'w'); assert.equal(git(d, 'clone', '-q', remote, w).status, 0);
+  git(w, 'checkout', '-q', '-b', 'gh-pages');
+  mkdirSync(join(w, 'beta')); writeFileSync(join(w, 'secret.txt'), 'SECRET');
+  symlinkSync('../secret.txt', join(w, 'beta', 'latest.json')); writeFileSync(join(w, 'beta', 'latest.json.minisig'), 's');
+  git(w, 'add', '-A'); git(w, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qm', 'x'); assert.equal(git(w, 'push', '-q', 'origin', 'gh-pages').status, 0);
+  const out = join(d, 'out');
+  const r = sh(['read', 'beta', out], env);
+  assert.equal(r.status, 1); assert.match(r.stderr, /symlink/);
+  assert.equal(existsSync(join(out, 'latest.json')), false, 'nothing copied');
+  // input dir with a symlinked manifest
+  const e = join(d, 'e'); mkdirSync(e); writeFileSync(join(d, 'real.json'), 'x');
+  symlinkSync(join(d, 'real.json'), join(e, 'latest.json')); writeFileSync(join(e, 'latest.json.minisig'), 's');
+  assert.equal(sh(['write', 'stable', e], env).status, 1);
+  void put;
 });

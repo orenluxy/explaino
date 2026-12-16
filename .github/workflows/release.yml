@@ -265,7 +265,11 @@ jobs:
           if [ "$DRY_RUN" != true ]; then
             rc=0; bash scripts/ci/pages.sh read "$CHANNEL" "$RUNNER_TEMP/prev" || rc=$?
             case "$rc" in
-              0) prev_args=(--previous "$RUNNER_TEMP/prev/latest.json"); echo "previous manifest found" ;;
+              0)
+                # The previous manifest decides what version is allowed: it must be one our key signed (a planted file must not lower the bar).
+                minisign -V -p "$K/pub" -m "$RUNNER_TEMP/prev/latest.json" -x "$RUNNER_TEMP/prev/latest.json.minisig" > /dev/null \
+                  || { echo "::error::previous manifest on channel $CHANNEL does not verify with the public key; refusing to publish"; exit 1; }
+                prev_args=(--previous "$RUNNER_TEMP/prev/latest.json"); echo "previous manifest found and verified" ;;
               3) echo "no previous manifest on channel $CHANNEL (first release)" ;;
               *) echo "::error::could not read the previous manifest (pages.sh exit $rc); refusing to publish blind"; exit 1 ;;
             esac
@@ -438,7 +442,10 @@ jobs:
 
   # Real runs only. Order matters: the installer goes public FIRST (GitHub Release), the manifest that points to it SECOND (gh-pages
   # branch -> Pages). A client can never be told about an installer that does not exist yet.
-  # The group `manifest-publish` is shared with resign-manifest.yml: only one writer of the manifests at a time.
+  # The group `manifest-publish` is shared with resign-manifest.yml: only one writer of the manifests at a time. GitHub keeps at most ONE
+  # waiting run per group and drops older waiting ones (cancel-in-progress false only protects the run that is already going). So a
+  # publish can be dropped while another is waiting: re-run it. A re-run is safe: the Release step skips creation when the release already
+  # holds the same installer, and pages.sh writes nothing when the branch already has the same files.
   publish:
     name: publish (GitHub Release, then manifest on Pages)
     needs: [build, sign, secret-scan]
@@ -457,20 +464,15 @@ jobs:
         with:
           name: release-${{ env.CHANNEL }}
           path: release-out
-      # A release that already exists is never touched: replacing a published installer would break its hash in the live manifest.
+      # Idempotent: a re-run after a later failure continues only if the release already holds this exact installer and signature
+      # (scripts/ci/publish-release.sh); a different installer under the same tag fails. A published installer is never replaced.
       - name: Publish the installer as a GitHub Release (not a draft)
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ needs.build.outputs.version }}
           INSTALLER_NAME: ${{ needs.build.outputs.installer_name }}
           REPO: ${{ github.repository }}
-        run: |
-          set -euo pipefail
-          tag="v$VERSION"
-          if gh release view "$tag" --repo "$REPO" > /dev/null 2>&1; then echo "::error::release $tag already exists; refusing to change a published installer"; exit 1; fi
-          flags=(--title "$tag ($CHANNEL)" --notes "Channel $CHANNEL. The signed update manifest is on the update page; this release holds the installer and its signature." --target "$GITHUB_SHA")
-          [ "$CHANNEL" = beta ] && flags+=(--prerelease)
-          gh release create "$tag" "${flags[@]}" --repo "$REPO" "release-out/$INSTALLER_NAME" "release-out/$INSTALLER_NAME.minisig" release-out/SHA256SUMS
+        run: bash scripts/ci/publish-release.sh "v$VERSION" "$CHANNEL" release-out "$INSTALLER_NAME"
       - name: Publish the manifest (gh-pages branch, served by GitHub Pages)
         env:
           GH_TOKEN: ${{ github.token }}

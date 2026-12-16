@@ -14,6 +14,8 @@ pub struct UreqFetch {
     agent: ureq::Agent,
     /// Checks every redirect target. Production: the embedded netguard declaration.
     policy: Box<dyn UrlPolicy + Send + Sync>,
+    /// One budget for the WHOLE request: every redirect hop and the body share it.
+    deadline: Duration,
 }
 
 /// Redirect hops followed per request (GitHub needs one).
@@ -48,7 +50,7 @@ impl UreqFetch {
             .timeout_write(Duration::from_secs(30))
             .user_agent("updater/1")
             .build();
-        UreqFetch { agent, policy }
+        UreqFetch { agent, policy, deadline }
     }
 }
 
@@ -62,10 +64,13 @@ fn parse_content_range(v: &str) -> Option<(u64, u64)> {
 
 impl Fetch for UreqFetch {
     fn get(&self, url: &CheckedUrl, start: u64, max_bytes: u64, sink: &mut dyn Sink) -> Result<FetchInfo, FetchError> {
+        let started = std::time::Instant::now();
         let mut current = url.url.clone();
         let mut hops = 0usize;
         let resp = loop {
-            let mut req = self.agent.get(&current).set("Accept-Encoding", "identity");
+            let remaining = self.deadline.checked_sub(started.elapsed()).filter(|d| !d.is_zero());
+            let Some(remaining) = remaining else { return Err(FetchError::Transport("overall deadline reached".into())) };
+            let mut req = self.agent.get(&current).set("Accept-Encoding", "identity").timeout(remaining);
             if start > 0 {
                 req = req.set("Range", &format!("bytes={start}-"));
             }
@@ -309,6 +314,37 @@ mod tests {
         let f = UreqFetch::with_policy(DEFAULT_DEADLINE, Box::new(Loop(vec![port])));
         assert_eq!(f.get(&first, 0, 100, &mut Vec::new()), Err(FetchError::Redirect));
         assert_eq!(h.join().unwrap(), MAX_REDIRECTS + 1);
+    }
+
+    #[test]
+    fn one_deadline_covers_the_whole_redirect_chain() {
+        // Every hop answers after 300 ms with a redirect to itself. Each hop alone is far inside the 700 ms
+        // budget; the chain (4 x 300 ms) is not, so the shared deadline must cut it.
+        let l = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = l.local_addr().unwrap().port();
+        let h = std::thread::spawn(move || {
+            for _ in 0..(MAX_REDIRECTS + 1) {
+                let Ok((mut s, _)) = l.accept() else { break };
+                let mut b = [0u8; 1024];
+                let _ = s.read(&mut b);
+                std::thread::sleep(Duration::from_millis(300));
+                let _ = s.write_all(&resp("302 Found", &format!("Location: http://127.0.0.1:{port}/f\r\n"), b""));
+            }
+        });
+        let first = CheckedUrl::new(ValidUrl {
+            url: format!("http://127.0.0.1:{port}/f"),
+            scheme: Scheme::Http,
+            host: "127.0.0.1".into(),
+            port,
+            path_and_query: "/f".into(),
+            entry_id: "test".into(),
+        });
+        let f = UreqFetch::with_policy(Duration::from_millis(700), Box::new(Loop(vec![port])));
+        let t = std::time::Instant::now();
+        let r = f.get(&first, 0, 100, &mut Vec::new());
+        assert!(matches!(r, Err(FetchError::Transport(_))), "{r:?}");
+        assert!(t.elapsed() < Duration::from_millis(1100), "took {:?}", t.elapsed());
+        drop(h);
     }
 
     #[test]

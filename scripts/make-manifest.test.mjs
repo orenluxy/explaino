@@ -190,6 +190,10 @@ test('re-sign refuses a live manifest that is itself bad, or whose signature bel
   refuses(() => resignManifest(live, live.signed_at, { now: t }), /move forward/);
   refuses(() => resignManifest(live, t + 3 * 24 * 3600, { now: t }), /future/);
   refuses(() => resignManifest(null, t, { now: t }), /JSON object/);
+  // an expired live manifest (older than 14 days) is not revived
+  const old = live.signed_at + 14 * 24 * 3600 + 1;
+  refuses(() => resignManifest(live, old, { now: old }), /older than 14 days/);
+  assert.doesNotThrow(() => resignManifest(live, old - 1, { now: old - 1 }));
 });
 
 test('CLI resign / verify-resign: writes only a signed_at change, refuses a tampered output, exit codes', () => {
