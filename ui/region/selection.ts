@@ -38,8 +38,11 @@ export type Intent =
   | { kind: "confirm"; rect: Box }
   | { kind: "cancel" };
 
-/** A smaller drag (CSS pixels, either side) is a click: it draws nothing and the overlay stays. */
-export const MIN_SIDE_CSS = 4;
+/** A smaller drag (CSS pixels, either side) is a click: it draws nothing and the overlay stays.
+ *  Same number as `MIN_SIDE_PHYSICAL` in crates/shell/src/region.rs (a test compares them): at 100% scale one CSS
+ *  pixel is one physical pixel, and at a higher scale a drag this big is at least as big in physical pixels. A drag
+ *  the page accepts is therefore never refused by the shell, which would hide the overlay with nothing captured. */
+export const MIN_SIDE_CSS = 8;
 
 export const MOUSE_LEFT = 0;
 export const MOUSE_RIGHT = 2;

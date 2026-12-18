@@ -67,5 +67,8 @@ document.addEventListener("keydown", (e) => {
   if (ctl.key(e)) e.preventDefault();
 });
 window.addEventListener("blur", () => ctl.blur());
-void ipc.onOpen(() => ctl.opened()).catch(() => undefined);
+// No event from the shell (no listen permission): the page notices the show itself. Shown and focused = open,
+// hidden = reset. `opened()` is a no-op while open, so a focus event in the middle of a drag changes nothing.
+window.addEventListener("focus", () => ctl.opened());
+document.addEventListener("visibilitychange", () => (document.visibilityState === "visible" ? ctl.opened() : ctl.hidden()));
 if (!mock) void ipc.ready?.().catch(() => undefined); // only a mounted page counts as rendered

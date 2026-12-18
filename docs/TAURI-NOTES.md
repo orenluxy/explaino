@@ -88,7 +88,7 @@ UNVERIFIED at runtime:
 - the clipboard owner is the settings window handle (`SetClipboardData` fails with no owner);
 - the single-instance mutex name comes from the config identifier;
 - a window `selftest` was added to `tauri.conf.json` (the page exists, no window did);
-- region overlay (V6): the `region` window covers the FULL rectangle of the monitor under the cursor, takes focus, gets `region_open`; the page
+- region overlay (V6): the `region` window covers the FULL rectangle of the monitor under the cursor, takes focus; the page notices the show by its own `focus` / visibility change (no event, no listen permission: the region window must not be able to subscribe to the popup and preview events, which carry the user's text); the page
   sends the rectangle and its viewport in CSS pixels (`region_done`) or `region_cancel`; `Host::finish_region` hides the window and waits (1 s cap),
   waits 50 ms more, maps with physical client size / CSS viewport per axis (`shell::region::to_physical`) and calls `App::region_selected`.
   DWM hide transitions are turned off for that window. Not run: focus on show, the hide timing, that the previous app is in front again at capture.

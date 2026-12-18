@@ -26,9 +26,6 @@ include!("command_names.rs");
 /// appcore only through its glue entry point `App::region_selected` (`Host::finish_region`).
 pub const GLUE_COMMANDS: [&str; 5] = ["selftest_run", "selftest_copy", "ui_ready", "region_done", "region_cancel"];
 
-/// Emitted to the region window right before it is shown (`ui/region/ipc.ts` EVENT_OPEN).
-pub const EV_REGION_OPEN: &str = "region_open";
-
 /// `App::tick` runs the engine's expiry checks. appcore: "Call from a timer (about every 30 s)".
 pub const TICK_INTERVAL: Duration = Duration::from_secs(30);
 
@@ -707,7 +704,8 @@ mod tests {
         }
         assert!(ui_source("menu").contains(&format!("\"{EV_MENU_OPEN}\"")));
         assert!(ui_source("preview").contains(&format!("\"{EV_PREVIEW_SHOW}\"")));
-        assert!(ui_source("region").contains(&format!("\"{EV_REGION_OPEN}\"")));
+        // The region page listens to nothing (no event permission): it notices the show by itself.
+        assert!(!page_listens(REGION), "the region page must not register an event listener");
     }
 
     #[test]
@@ -727,13 +725,17 @@ mod tests {
         assert!(wait.contains("recv_timeout(REGION_HIDE_WAIT)") && wait.contains(".hide()") && wait.contains("is_visible()"));
         // The overlay opens on the monitor under the cursor, gets the reset event and takes focus (Escape must reach it).
         let start = fn_text(&host, "    fn start_region_marking(&self) {");
-        for needle in ["overlay_rect(", "cursor_pos()", "EventTarget::webview(REGION)", "EV_REGION_OPEN", ".show()", ".set_focus()"] {
+        for needle in ["overlay_rect(", "cursor_pos()", "state.region.arm()", ".show()", ".set_focus()"] {
             assert!(start.contains(needle), "start_region_marking lacks {needle}");
         }
         // Both region commands go through the same function, which checks the calling window.
         let cmds = product_src("commands.rs");
         let finish_cmd = fn_text(&cmds, "async fn finish_region(");
         assert!(finish_cmd.contains("window.label() != crate::contract::REGION"));
+        // An open overlay is required: the gate is taken before anything is hidden or captured.
+        let finish_host = fn_text(&host, "    pub fn finish_region(");
+        let gate = finish_host.find("self.state.region.take()").expect("finish_region must take the region gate");
+        assert!(gate < finish_host.find("self.hide_region_and_wait()").expect("hide"), "the gate comes before the hide");
         assert!(finish_cmd.contains("host.finish_region(selection, &core)"));
         let rust = rust_commands(&cmds);
         assert!(rust["region_done"].body.contains("finish_region(window, host, core, Some((rect, viewport)))"));

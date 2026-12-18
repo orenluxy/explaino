@@ -17,8 +17,10 @@ export interface RegionController {
   key(e: sel.KeyLike): boolean;
   contextMenu(): void;
   blur(): void;
-  /** The shell opened the overlay (EVENT_OPEN). */
+  /** The overlay was shown (window focus or visible). A no-op while a session is open. */
   opened(): void;
+  /** The overlay was hidden: forget a half-drawn session. */
+  hidden(): void;
   state(): sel.RegionState;
   /** Resolves when the last confirm or cancel finished talking to the shell (tests). */
   settled(): Promise<void>;
@@ -34,14 +36,18 @@ export function createRegionController(ipc: RegionIpc, surface: Surface): Region
     // Clear first and let it paint: the overlay must not be in the image, even for the one frame
     // before the shell hides the window.
     draw();
+    let failed = false;
     try {
       await surface.afterPaint();
       await ipc.done(rect, surface.viewport());
     } catch {
+      failed = true;
       // The shell could not take it (for example the window did not hide in time). Show the dim again so the
       // user sees the overlay and can draw again or press Escape: never leave an invisible window on the screen.
     } finally {
-      s = sel.initialState();
+      // After a failure the overlay is still on screen: keep it "open" so losing focus cancels it (an
+      // initial state would leave it stuck). After a success the window is hidden and `opened()` starts the next round.
+      s = failed ? sel.openedState() : sel.initialState();
       draw();
     }
   }
@@ -81,8 +87,14 @@ export function createRegionController(ipc: RegionIpc, surface: Surface): Region
     blur: () => void apply(sel.blur(s)),
     opened() {
       // A confirm still talking to the shell keeps its state; its `finally` resets the page.
-      if (s.phase === "sending") return;
+      // An open session keeps its drag: a second focus event must not wipe it.
+      if (s.phase === "sending" || s.open) return;
       s = sel.openedState();
+      draw();
+    },
+    hidden() {
+      if (s.phase === "sending") return;
+      s = sel.initialState();
       draw();
     },
     state: () => s,

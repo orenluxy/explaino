@@ -109,6 +109,23 @@ impl WizardGate {
     }
 }
 
+/// "A region overlay is open". `start_region_marking` arms it before the window shows; `region_done` and
+/// `region_cancel` take it, exactly once. A command that finds it unarmed is stale or forged (a page that
+/// is not in a region session) and does nothing: no hide, no capture request.
+#[derive(Debug, Default)]
+pub struct RegionGate(std::sync::atomic::AtomicBool);
+
+impl RegionGate {
+    pub fn arm(&self) {
+        self.0.store(true, Ordering::SeqCst);
+    }
+
+    /// `true` once per `arm`.
+    pub fn take(&self) -> bool {
+        self.0.swap(false, Ordering::SeqCst)
+    }
+}
+
 /// What a launch needs from the outside. `run.rs` implements it with the real Tauri and Win32 calls;
 /// the tests implement it with a recorder, so the ORDER is checked on Linux.
 pub trait LaunchPorts {
@@ -376,6 +393,18 @@ mod tests {
         assert!(!g.page_ready());
         assert!(g.want());
         assert!(!g.want());
+    }
+
+    #[test]
+    fn a_region_command_is_accepted_once_per_arming_and_never_without_one() {
+        let g = RegionGate::default();
+        assert!(!g.take(), "no overlay open: region_done / region_cancel are refused");
+        g.arm();
+        assert!(g.take());
+        assert!(!g.take(), "a second command for the same overlay is refused");
+        g.arm();
+        g.arm();
+        assert!(g.take() && !g.take(), "arming twice still allows one");
     }
 
     #[test]

@@ -5,8 +5,7 @@
   "windows": [
     "popup",
     "menu",
-    "preview",
-    "region"
+    "preview"
   ],
   "permissions": [
     "core:event:allow-listen",

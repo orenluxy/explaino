@@ -1,11 +1,25 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { createRegionController, type Surface } from "./controller";
-import { CMD_CANCEL, CMD_DONE, createRegionIpc, EVENT_OPEN, type RegionIpc } from "./ipc";
+import { CMD_CANCEL, CMD_DONE, createRegionIpc, type RegionIpc } from "./ipc";
 import * as sel from "./selection";
 import type { Backend } from "../mock/backend";
 
 const VP: sel.Size = { width: 1920, height: 1080 };
 const key = (k: string, extra: Partial<sel.KeyLike> = {}): sel.KeyLike => ({ key: k, isComposing: false, repeat: false, ...extra });
+
+describe("region minimum size", () => {
+  it("the page's minimum drag is the shell's minimum physical size, so no accepted drag is refused later", () => {
+    const rs = readFileSync(new URL("../../crates/shell/src/region.rs", import.meta.url), "utf8");
+    const m = /pub const MIN_SIDE_PHYSICAL: u32 = (\d+);/.exec(rs);
+    expect(m).not.toBeNull();
+    expect(sel.MIN_SIDE_CSS).toBe(Number(m![1]));
+    // A drag of 6 CSS px was accepted at 4 and silently dropped by the shell: now it is a click.
+    let [s] = sel.pointerDown(sel.openedState(), { x: 10, y: 10 }, sel.MOUSE_LEFT, VP);
+    const [, intent] = sel.pointerUp(s, { x: 16, y: 60 }, sel.MOUSE_LEFT, VP);
+    expect(intent).toEqual({ kind: "redraw" });
+  });
+});
 
 describe("region selection logic", () => {
   it("drag then release confirms the normalised rectangle (any direction)", () => {
@@ -86,7 +100,6 @@ function fakes(opts: { failDone?: boolean } = {}) {
     async cancel() {
       log.push("cancel");
     },
-    onOpen: async () => () => undefined,
   };
   const surface: Surface = {
     render: (v) => void views.push(v),
@@ -118,6 +131,31 @@ describe("region controller", () => {
     expect(views.at(-1)).toEqual({ dimAll: true, box: null, clear: false });
     // And Escape still works afterwards.
     expect(ctl.key(key("Escape"))).toBe(true);
+  });
+
+  it("after a failed region_done the overlay stays open, so losing focus cancels it (no stuck window)", async () => {
+    const { log, ctl } = fakes({ failDone: true });
+    ctl.opened();
+    ctl.pointerDown({ x: 0, y: 0 }, 0);
+    ctl.pointerUp({ x: 100, y: 100 }, 0);
+    await ctl.settled();
+    expect(ctl.state().open).toBe(true);
+    ctl.blur();
+    await ctl.settled();
+    expect(log.at(-1)).toBe("cancel");
+  });
+
+  it("a focus event in the middle of a drag does not wipe the drag; hiding resets it", () => {
+    const { ctl } = fakes();
+    ctl.opened();
+    ctl.pointerDown({ x: 10, y: 10 }, 0);
+    ctl.pointerMove({ x: 50, y: 50 });
+    ctl.opened();
+    expect(ctl.state().phase).toBe("dragging");
+    ctl.hidden();
+    expect(ctl.state()).toEqual(sel.initialState());
+    ctl.opened();
+    expect(ctl.state().open).toBe(true);
   });
 
   it("Escape and right click call region_cancel, never region_done", async () => {
@@ -156,12 +194,12 @@ describe("region ipc wire", () => {
     const ipc = createRegionIpc(backend);
     await ipc.done({ x: 1, y: 2, width: 3, height: 4 }, { width: 5, height: 6 });
     await ipc.cancel();
-    await ipc.onOpen(() => undefined);
     expect(calls).toEqual([
       [CMD_DONE, { rect: { x: 1, y: 2, width: 3, height: 4 }, viewport: { width: 5, height: 6 } }],
       [CMD_CANCEL, undefined],
     ]);
-    expect([CMD_DONE, CMD_CANCEL, EVENT_OPEN]).toEqual(["region_done", "region_cancel", "region_open"]);
-    expect(listened).toEqual(["region_open"]);
+    expect([CMD_DONE, CMD_CANCEL]).toEqual(["region_done", "region_cancel"]);
+    // The region window has no listen permission: the page must never subscribe to anything.
+    expect(listened).toEqual([]);
   });
 });

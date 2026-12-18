@@ -38,7 +38,7 @@ use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::TrayIconBuilder;
 use tauri::{AppHandle, Emitter, EventTarget, Manager, PhysicalPosition, PhysicalSize, Wry};
 
-use crate::contract::{self, menu_open_payload, parse_payload, EV_MENU_OPEN, EV_REGION_OPEN, MENU, MENU_SIZE, POPUP, POPUP_SIZE, PREVIEW, REGION};
+use crate::contract::{self, menu_open_payload, parse_payload, EV_MENU_OPEN, MENU, MENU_SIZE, POPUP, POPUP_SIZE, PREVIEW, REGION};
 use crate::hotkeys::{is_own_combo, RestartBackoff};
 use crate::lifecycle::Lifecycle;
 use crate::os;
@@ -65,6 +65,8 @@ pub struct HostState {
     /// (a file held by a scanner for a moment) must not re-register DEFAULT hotkeys.
     last_settings: Mutex<Option<Settings>>,
     backoff: Mutex<RestartBackoff>,
+    /// A region overlay is open (see `RegionGate`).
+    pub region: crate::lifecycle::RegionGate,
 }
 
 impl HostState {
@@ -77,6 +79,7 @@ impl HostState {
             owner: AtomicIsize::new(0),
             last_settings: Mutex::new(None),
             backoff: Mutex::new(RestartBackoff::default()),
+            region: crate::lifecycle::RegionGate::default(),
         }
     }
 
@@ -310,6 +313,10 @@ impl Host {
         selection: Option<(shell::region::CssRect, shell::region::CssSize)>,
         app: &App,
     ) -> Result<(), IpcError> {
+        // Only an open overlay can end: a command with no session behind it changes nothing.
+        if !self.state.region.take() {
+            return Err(IpcError::new("region_not_open"));
+        }
         let geo = self.hide_region_and_wait();
         let region = match (selection, geo) {
             (Some((rect, viewport)), Some(g)) => {
@@ -322,7 +329,11 @@ impl Host {
         app.region_selected(region);
         match (selection.is_some(), geo.is_some()) {
             // The page shows its dim again on this error: the user can draw again or press Escape.
-            (true, false) => Err(IpcError::new("region_not_hidden")),
+            (true, false) => {
+                // The window is still on screen and the page offers a new try: keep the session open.
+                self.state.region.arm();
+                Err(IpcError::new("region_not_hidden"))
+            }
             _ => Ok(()),
         }
     }
@@ -399,7 +410,8 @@ impl HostActions for Host {
     }
     fn start_region_marking(&self) {
         probe::emit("region_requested", &[]);
-        self.on_ui(|app| {
+        let state = Arc::clone(&self.state);
+        self.on_ui(move |app| {
             let Some(w) = app.get_webview_window(REGION) else { return };
             let cursor = shell::menu::win::cursor_pos().unwrap_or((0, 0));
             let Some(r) = shell::region::overlay_rect(cursor, &shell::menu::win::monitors()) else { return };
@@ -407,7 +419,9 @@ impl HostActions for Host {
             // The page reports CSS pixels and `finish_region` reads the real client area, so a rescale cannot shift the result.
             let _ = w.set_position(PhysicalPosition::new(r.x, r.y));
             let _ = w.set_size(PhysicalSize::new(r.width, r.height));
-            let _ = app.emit_to(EventTarget::webview(REGION), EV_REGION_OPEN, serde_json::json!({}));
+            // No event to the page: the region window has no event permission (it could listen to other windows'
+            // events). The page notices the show through its own focus / visibility change (ui/region/main.ts).
+            state.region.arm();
             let _ = w.show();
             // Focus: Escape must reach the page.
             let _ = w.set_focus();
