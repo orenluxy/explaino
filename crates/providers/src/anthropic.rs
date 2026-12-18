@@ -95,8 +95,20 @@ impl Anthropic {
         if !req.system.is_empty() {
             body["system"] = json!(req.system);
         }
+        if thinking_off(&req.model) {
+            body["thinking"] = json!({"type": "disabled"});
+        }
         Ok(body)
     }
+}
+
+/// Claude Haiku 5.x thinks by default (adaptive), and thinking tokens count against `max_tokens`. Our
+/// first answer has 256 tokens, so a thinking pass could use all of them and show nothing. Haiku 5.5
+/// accepts `thinking: {type: "disabled"}` at its default effort (`medium`, i.e. `high` or below).
+/// Source: the Claude API model notes (18/12/2026). Other models keep their default: Sonnet 5.5 and
+/// Opus 5.5 return HTTP 400 for `disabled`.
+fn thinking_off(model: &str) -> bool {
+    model.starts_with("claude-haiku-5")
 }
 
 fn attachment_block(a: &Attachment) -> Result<Value, ProviderError> {
@@ -564,6 +576,20 @@ mod tests {
         r.system.clear();
         let _ = adapter(&m).stream(&r);
         assert!(m.last_body().get("system").is_none());
+    }
+
+    #[test]
+    fn haiku_5_gets_thinking_off_and_other_models_do_not() {
+        let m = Mock::ok(vec![]);
+        let mut r = req(vec![]);
+        r.model = "claude-haiku-5-5".into();
+        let _ = adapter(&m).stream(&r);
+        assert_eq!(m.last_body()["thinking"], json!({"type": "disabled"}));
+        for other in ["claude-sonnet-5-5", "claude-opus-5-5", "claude-test"] {
+            r.model = other.into();
+            let _ = adapter(&m).stream(&r);
+            assert!(m.last_body().get("thinking").is_none(), "{other}");
+        }
     }
 
     #[test]

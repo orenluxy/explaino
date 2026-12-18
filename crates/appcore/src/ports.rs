@@ -36,6 +36,18 @@ pub trait HotkeyProbe: Send + Sync {
 /// Tests a key against the real provider (one tiny request). Real: `adapters::ProviderKeyTester`.
 pub trait KeyTester: Send + Sync {
     fn test(&self, provider: ProviderId, key: &SecretString) -> Result<(), ProviderError>;
+    /// Same request, plus the HTTP status the provider answered (when there was an answer). The status is
+    /// what tells "key rejected" (401) from "not allowed" (403) and "model not available" (404).
+    fn test_detailed(&self, provider: ProviderId, key: &SecretString) -> KeyCheck {
+        KeyCheck { result: self.test(provider, key), http_status: None }
+    }
+}
+
+/// One key check: the provider's answer and its HTTP status. Never the key, never the body.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct KeyCheck {
+    pub result: Result<(), ProviderError>,
+    pub http_status: Option<u16>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

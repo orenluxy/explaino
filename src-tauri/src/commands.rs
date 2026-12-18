@@ -19,18 +19,27 @@ use contracts::{Level, ProviderId, Settings};
 use tauri::State;
 
 use crate::host::{Host, SelftestState};
+use crate::lifecycle::CoreSlot;
 
-type Core<'a> = State<'a, Arc<App>>;
+/// The core is filled at the end of `setup`; a hidden page can call before that (`CoreSlot`).
+type Core<'a> = State<'a, Arc<CoreSlot<Arc<App>>>>;
 type Res<T> = Result<T, IpcError>;
 
-/// Run `f` on the blocking pool. A panic inside `f` becomes the typed `internal` error.
+/// How long a command called before `setup` ended waits for the core. `setup` takes well under a second.
+const CORE_WAIT: std::time::Duration = std::time::Duration::from_secs(20);
+
+/// Run `f` on the blocking pool, after the core exists. A panic inside `f` becomes the typed `internal`
+/// error; a core that never came is `not_ready` (the page's retry then works).
 async fn call<T, F>(app: &Core<'_>, f: F) -> Res<T>
 where
     T: Send + 'static,
     F: FnOnce(&App) -> T + Send + 'static,
 {
-    let a = Arc::clone(app.inner());
-    tauri::async_runtime::spawn_blocking(move || f(&a)).await.map_err(|_| IpcError::internal())
+    let slot = Arc::clone(app.inner());
+    tauri::async_runtime::spawn_blocking(move || slot.wait(CORE_WAIT).map(|a| f(&a)))
+        .await
+        .map_err(|_| IpcError::internal())?
+        .ok_or_else(|| IpcError::new("not_ready"))
 }
 
 /// Same for appcore calls that already return `IpcResult`.
@@ -76,7 +85,11 @@ async fn provider_key_save(app: Core<'_>, provider: ProviderId, key: String) -> 
 
 #[tauri::command(rename_all = "snake_case")]
 async fn provider_key_test(app: Core<'_>, provider: ProviderId, key: Option<String>) -> Res<KeyTestResult> {
-    call(&app, move |a| a.provider_key_test(provider, key)).await
+    let result = call(&app, move |a| a.provider_key_test(provider, key)).await?;
+    // Test probe (off unless the launch environment turned it on): provider, HTTP status, cause class.
+    // Never the key, never the provider's body: the probe writes short tokens and numbers only.
+    crate::probe::emit("key_check", &crate::probe::key_check_fields(provider, result.http_status, &result));
+    Ok(result)
 }
 
 #[tauri::command(rename_all = "snake_case")]
@@ -304,11 +317,14 @@ async fn finish_region(
         return Err(IpcError::new("wrong_window"));
     }
     let host = Arc::clone(host.inner());
-    let core = Arc::clone(core.inner());
+    let slot = Arc::clone(core.inner());
     // Waits for the UI thread (the hide), so never on the UI thread itself: the blocking pool.
-    tauri::async_runtime::spawn_blocking(move || host.finish_region(selection, &core))
-        .await
-        .map_err(|_| IpcError::internal())?
+    tauri::async_runtime::spawn_blocking(move || match slot.wait(CORE_WAIT) {
+        Some(core) => host.finish_region(selection, &core),
+        None => Err(IpcError::new("not_ready")),
+    })
+    .await
+    .map_err(|_| IpcError::internal())?
 }
 
 /// The handler Tauri installs. Every command above, once; `contract.rs` checks the list.

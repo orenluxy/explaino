@@ -117,7 +117,14 @@
     phase = "loading";
     loadAll().then(() => { phase = "ready"; }, () => { phase = "failed"; });
   }
-  onMount(start);
+  onMount(() => {
+    start();
+    // The window is reused (closing hides it). A load that failed while it was hidden is retried when it is shown
+    // again, so the user never meets a stale error. The backend already waits for the core (CoreSlot).
+    const onVisible = () => { if (document.visibilityState === "visible" && phase === "failed") start(); };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => document.removeEventListener("visibilitychange", onVisible);
+  });
 
   // Retry one part without touching the user's unsaved edits.
   async function retryPart(part: Part) {

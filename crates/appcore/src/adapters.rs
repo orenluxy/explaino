@@ -24,7 +24,8 @@ use providers::openai_compat::{Flavor, OpenAiCompat};
 use providers::{ChatRequest, HttpTransport, RequestFlags, Secret, UreqTransport};
 use secrets::{SecretKey, SecretStore, SecretString};
 
-use crate::ports::{KeyTester, OpenRouterSignIn, SignInError, UrlOpener};
+use crate::ports::{KeyCheck, KeyTester, OpenRouterSignIn, SignInError, UrlOpener};
+use crate::wire::{KeyTestError, KeyTestResult};
 
 pub const PURPOSE_API_KEY: &str = "api_key";
 pub const PURPOSE_OAUTH: &str = "oauth_token";
@@ -122,15 +123,26 @@ impl Redactor for RedactorAdapter {
 
 // ------------------------------------------------------------------ providers
 
-/// UNVERIFIED model ids (no source in the repo names them). One place to change; the owner or
-/// the eval bench (T17) decides. Chosen as small vision-capable models.
+/// Model ids, one place to change; the eval bench (T17) tunes them. Small, fast, vision-capable models.
+/// Checked 18/12/2026 (lane keyfix):
+/// - Anthropic `claude-haiku-5-5`: current Haiku (Anthropic model table). The old `claude-sonnet-4-5` was
+///   RETIRED on the Claude API on 30/11/2026, so every request with it gets HTTP 404.
+/// - OpenRouter `anthropic/claude-haiku-5.5`: present in OpenRouter's public `GET /api/v1/models` today
+///   (`anthropic/claude-sonnet-4.5` is still listed there, but its Anthropic upstream is retired).
+/// - Google `gemini-3.5-flash`: UNVERIFIED against Google's own list (needs a key). Chosen because
+///   OpenRouter lists `google/gemini-3.5-flash` and no longer lists `google/gemini-2.5-flash`.
+/// - OpenAI `gpt-4o-mini`: still listed on OpenRouter as `openai/gpt-4o-mini`; old, kept, not re-checked.
+/// - DeepSeek `deepseek-flash`: UNVERIFIED and probably not a real id (OpenRouter shows
+///   `deepseek/deepseek-v4.1-flash`; DeepSeek's own API names are not checked). Left for the owner.
+///
+/// A wrong id now shows as "model not available" in "Check key", never as "key rejected".
 pub fn default_model(id: ProviderId) -> &'static str {
     match id {
-        ProviderId::Anthropic => "claude-sonnet-4-5",
+        ProviderId::Anthropic => "claude-haiku-5-5",
         ProviderId::OpenAI => "gpt-4o-mini",
-        ProviderId::Google => "gemini-2.5-flash",
+        ProviderId::Google => "gemini-3.5-flash",
         ProviderId::DeepSeek => "deepseek-flash",
-        ProviderId::OpenRouter => "anthropic/claude-sonnet-4.5",
+        ProviderId::OpenRouter => "anthropic/claude-haiku-5.5",
         ProviderId::ChatGptSignIn => "",
     }
 }
@@ -181,19 +193,30 @@ impl ProviderFactory for RealProviderFactory {
 
 /// `KeyTester` over a `ProviderFactory`: one request of one token. The first event decides:
 /// text or `Done` = the key works; an error event or a failed start = the mapped error.
+///
+/// Built with [`ProviderKeyTester::real`] (the app), each test gets its own transport tap, so the HTTP
+/// status of THAT request is known (`test_detailed`). Built with [`ProviderKeyTester::new`] (tests with a
+/// fake factory), there is no status.
 pub struct ProviderKeyTester {
     factory: Arc<dyn ProviderFactory>,
+    transport: Option<Arc<dyn HttpTransport>>,
 }
 
 impl ProviderKeyTester {
     pub fn new(factory: Arc<dyn ProviderFactory>) -> Self {
-        Self { factory }
+        Self { factory, transport: None }
     }
-}
+    /// The app's tester: real providers over the real transport, status recorded per request.
+    pub fn real() -> Self {
+        Self::with_transport(Arc::new(UreqTransport::new()))
+    }
+    /// Real providers over `transport`, status recorded per request.
+    pub fn with_transport(transport: Arc<dyn HttpTransport>) -> Self {
+        Self { factory: Arc::new(RealProviderFactory::with_transport(transport.clone())), transport: Some(transport) }
+    }
 
-impl KeyTester for ProviderKeyTester {
-    fn test(&self, provider: ProviderId, key: &SecretString) -> Result<(), ProviderError> {
-        let handle = self.factory.build(provider, key)?;
+    fn run(factory: &dyn ProviderFactory, provider: ProviderId, key: &SecretString) -> Result<(), ProviderError> {
+        let handle = factory.build(provider, key)?;
         let req = ChatRequest {
             model: handle.model.clone(),
             system: "Reply with the single word: ok".to_string(),
@@ -212,6 +235,82 @@ impl KeyTester for ProviderKeyTester {
             Some(_) | None => Ok(()),
         }
     }
+}
+
+impl KeyTester for ProviderKeyTester {
+    fn test(&self, provider: ProviderId, key: &SecretString) -> Result<(), ProviderError> {
+        self.test_detailed(provider, key).result
+    }
+
+    fn test_detailed(&self, provider: ProviderId, key: &SecretString) -> KeyCheck {
+        let Some(inner) = &self.transport else {
+            return KeyCheck { result: Self::run(self.factory.as_ref(), provider, key), http_status: None };
+        };
+        let tap = Arc::new(StatusTap { inner: inner.clone(), status: Mutex::new(None) });
+        let factory = RealProviderFactory::with_transport(tap.clone());
+        let result = Self::run(&factory, provider, key);
+        let http_status = *tap.status.lock().unwrap_or_else(|p| p.into_inner());
+        KeyCheck { result, http_status }
+    }
+}
+
+/// Records the status of the one request that goes through it. Never a header, never the body.
+struct StatusTap {
+    inner: Arc<dyn HttpTransport>,
+    status: Mutex<Option<u16>>,
+}
+
+impl HttpTransport for StatusTap {
+    fn post(&self, req: providers::HttpRequest) -> Result<providers::HttpResponse, ProviderError> {
+        let resp = self.inner.post(req)?;
+        *self.status.lock().unwrap_or_else(|p| p.into_inner()) = Some(resp.status);
+        Ok(resp)
+    }
+}
+
+/// A text that is not an API key of `provider`, found by its fixed prefix. `None` = looks fine or unknown.
+/// Anthropic: `sk-ant-oat…` / `sk-ant-ort…` are Claude subscription sign-in tokens (Claude Code
+/// `setup-token`), `sk-ant-admin…` is an Admin API key. The Messages API refuses all three with HTTP 401
+/// when they are sent as `x-api-key`, which looks exactly like "the key is wrong".
+pub fn key_kind_problem(provider: ProviderId, key: &str) -> Option<KeyTestError> {
+    let k = key.trim();
+    match provider {
+        ProviderId::Anthropic if ["sk-ant-oat", "sk-ant-ort", "sk-ant-admin"].iter().any(|p| k.starts_with(p)) => {
+            Some(KeyTestError::WrongKeyKind)
+        }
+        _ => None,
+    }
+}
+
+/// The precise cause class of one key check. The HTTP status wins; without one, the error class decides.
+/// Our own adapters write the texts matched here (`map_http_status`, Anthropic `error_from_type`).
+pub fn classify_key_check(check: &KeyCheck) -> KeyTestResult {
+    let e = match &check.result {
+        Ok(()) => return KeyTestResult::ok(),
+        Err(e) => e,
+    };
+    let by_status = match check.http_status {
+        Some(401) => Some(KeyTestError::Auth),
+        Some(402) => Some(KeyTestError::Billing),
+        Some(403) => Some(KeyTestError::Permission),
+        Some(404) => Some(KeyTestError::ModelUnavailable),
+        Some(429) => Some(KeyTestError::RateLimited),
+        Some(s) if (500..=599).contains(&s) => Some(KeyTestError::Server),
+        _ => None,
+    };
+    let cls = by_status.unwrap_or(match e {
+        ProviderError::Auth => KeyTestError::Auth,
+        ProviderError::RateLimited { .. } => KeyTestError::RateLimited,
+        ProviderError::Network(_) => KeyTestError::Network,
+        ProviderError::Unsupported(_) => KeyTestError::Unsupported,
+        ProviderError::Server { .. } => KeyTestError::Server,
+        ProviderError::BadRequest(m) if m.contains("not_found_error") || m.contains("HTTP status 404") => {
+            KeyTestError::ModelUnavailable
+        }
+        ProviderError::Other(m) if m.contains("402") => KeyTestError::Billing,
+        _ => KeyTestError::Other,
+    });
+    KeyTestResult::fail(cls)
 }
 
 // ------------------------------------------------------------------ OpenRouter sign-in

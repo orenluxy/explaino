@@ -127,21 +127,39 @@ fn key_save_test_delete() {
     let seen = rig.key_tester.seen.lock().unwrap().clone();
     assert_eq!(seen[0].1, "typed-key");
     assert_eq!(seen[1].1, CANARY);
+    // a paste with CR LF, tab or no-break space around it is stored and sent byte-exact, without them
+    for raw in ["sk-ant-api03-PASTED\r\n", "\tsk-ant-api03-PASTED ", "\u{a0}sk-ant-api03-PASTED\n"] {
+        ok(&rig, "provider_key_save", json!({"provider": "anthropic", "key": raw}));
+        let got = secrets::SecretStore::get(rig.secrets.as_ref(), &secrets::SecretKey::new(ProviderId::Anthropic, "api_key").unwrap()).unwrap().unwrap();
+        assert_eq!(got.expose().as_bytes(), b"sk-ant-api03-PASTED", "{raw:?}");
+        ok(&rig, "provider_key_test", json!({"provider": "anthropic", "key": null}));
+        assert_eq!(rig.key_tester.seen.lock().unwrap().last().unwrap().1, "sk-ant-api03-PASTED");
+    }
     // errors map to the documented names
     for (e, name) in [
         (contracts::ProviderError::Auth, "auth"),
         (contracts::ProviderError::RateLimited { retry_after_secs: None }, "rate_limited"),
         (contracts::ProviderError::Network("x".into()), "network"),
         (contracts::ProviderError::Unsupported("x".into()), "unsupported"),
-        (contracts::ProviderError::Server { status: 500 }, "other"),
+        (contracts::ProviderError::Server { status: 500 }, "server"),
+        (contracts::ProviderError::BadRequest("HTTP status 404".into()), "model_unavailable"),
+        (contracts::ProviderError::BadRequest("HTTP status 400".into()), "other"),
     ] {
         *rig.key_tester.result.lock().unwrap() = Err(e);
         assert_eq!(ok(&rig, "provider_key_test", json!({"provider": "openai", "key": null})), json!({"ok": false, "error": name}));
     }
-    // no saved key and none typed -> auth failure, tester not called
+    // no saved key and none typed -> no_key (not "the provider rejected it"), tester not called
     let before = rig.key_tester.seen.lock().unwrap().len();
-    assert_eq!(ok(&rig, "provider_key_test", json!({"provider": "deepseek", "key": null})), json!({"ok": false, "error": "auth"}));
+    assert_eq!(ok(&rig, "provider_key_test", json!({"provider": "deepseek", "key": null})), json!({"ok": false, "error": "no_key"}));
     assert_eq!(rig.key_tester.seen.lock().unwrap().len(), before);
+    // a Claude subscription token or an admin key: refused before any request, never stored
+    for wrong in ["sk-ant-oat01-abcdefgh", "sk-ant-admin01-abcdefgh"] {
+        assert_eq!(ok(&rig, "provider_key_test", json!({"provider": "anthropic", "key": wrong})), json!({"ok": false, "error": "wrong_key_kind"}));
+        assert_eq!(err(&rig, "provider_key_save", json!({"provider": "anthropic", "key": wrong})).code, "wrong_key_kind");
+    }
+    assert_eq!(rig.key_tester.seen.lock().unwrap().len(), before);
+    let stored = secrets::SecretStore::get(rig.secrets.as_ref(), &secrets::SecretKey::new(ProviderId::Anthropic, "api_key").unwrap()).unwrap();
+    assert!(stored.is_none_or(|v| !v.expose().starts_with("sk-ant-oat") && !v.expose().starts_with("sk-ant-admin")));
     ok(&rig, "provider_key_delete", json!({"provider": "openai"}));
     let st = ok(&rig, "providers_status", Value::Null);
     assert_eq!(st.as_array().unwrap().iter().find(|r| r["provider"] == "openai").unwrap()["has_key"], false);
@@ -250,6 +268,24 @@ fn wire_types_round_trip_against_ipc_ts_literals() {
     let seg: Vec<Segment> = serde_json::from_str(r#"[{"kind":"text","text":"a"},{"kind":"masked","mask":"api_key"}]"#).unwrap();
     assert_eq!(seg[1], Segment::Masked { mask: MaskKind::ApiKey });
     assert_eq!(serde_json::to_value(KeyTestResult::fail(KeyTestError::RateLimited)).unwrap(), json!({"ok":false,"error":"rate_limited"}));
+}
+
+#[test]
+fn every_key_test_error_is_in_types_ts_and_has_both_strings() {
+    use KeyTestError::*;
+    let all = [Auth, Permission, ModelUnavailable, WrongKeyKind, NoKey, Billing, RateLimited, Network, Server, Unsupported, Other];
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../ui/settings");
+    let types = std::fs::read_to_string(root.join("types.ts")).unwrap();
+    let he: Value = serde_json::from_str(&std::fs::read_to_string(root.join("strings.he.json")).unwrap()).unwrap();
+    let en: Value = serde_json::from_str(&std::fs::read_to_string(root.join("strings.en.json")).unwrap()).unwrap();
+    for e in all {
+        let code = e.code();
+        assert_eq!(serde_json::to_value(e).unwrap(), json!(code), "serde name = code()");
+        assert!(types.contains(&format!("\"{code}\"")), "types.ts KeyTestResult lacks {code}");
+        for (name, s) in [("he", &he), ("en", &en)] {
+            assert!(s[format!("pv.test.{code}")].as_str().is_some_and(|t| !t.is_empty()), "strings.{name}.json lacks pv.test.{code}");
+        }
+    }
 }
 
 #[test]

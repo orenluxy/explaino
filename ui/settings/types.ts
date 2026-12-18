@@ -84,7 +84,13 @@ export interface ProviderStatus {
 
 export type KeyTestResult =
   | { ok: true }
-  | { ok: false; error: "auth" | "rate_limited" | "network" | "unsupported" | "other" };
+  | {
+      ok: false;
+      // One cause class per answer, so "key rejected" (401) never stands for "model not available" (404).
+      error:
+        | "auth" | "permission" | "model_unavailable" | "wrong_key_kind" | "no_key" | "billing"
+        | "rate_limited" | "network" | "server" | "unsupported" | "other";
+    };
 
 export interface AppInfo {
   version: string;

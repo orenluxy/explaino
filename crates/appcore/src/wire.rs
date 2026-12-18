@@ -92,11 +92,45 @@ pub struct ProviderArgs {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum KeyTestError {
+    /// HTTP 401 (or an auth error frame): the provider says the key itself is wrong, revoked or deleted.
     Auth,
+    /// HTTP 403: the key is known but not allowed here (organisation, workspace or region settings).
+    Permission,
+    /// HTTP 404: the key may be fine, but the model the app asks for is not available (retired or not
+    /// open to this account). Never shown as "key rejected".
+    ModelUnavailable,
+    /// The text is not an API key of this provider (for example a Claude subscription sign-in token or an
+    /// admin key). Found before any request; nothing is sent.
+    WrongKeyKind,
+    /// "Check key" with no typed key and none saved. Nothing is sent.
+    NoKey,
+    /// HTTP 402 / billing error: no credit on the account.
+    Billing,
     RateLimited,
     Network,
+    /// HTTP 5xx / overloaded.
+    Server,
     Unsupported,
     Other,
+}
+
+impl KeyTestError {
+    /// The wire name (same as serde). Also the probe token.
+    pub fn code(&self) -> &'static str {
+        match self {
+            KeyTestError::Auth => "auth",
+            KeyTestError::Permission => "permission",
+            KeyTestError::ModelUnavailable => "model_unavailable",
+            KeyTestError::WrongKeyKind => "wrong_key_kind",
+            KeyTestError::NoKey => "no_key",
+            KeyTestError::Billing => "billing",
+            KeyTestError::RateLimited => "rate_limited",
+            KeyTestError::Network => "network",
+            KeyTestError::Server => "server",
+            KeyTestError::Unsupported => "unsupported",
+            KeyTestError::Other => "other",
+        }
+    }
 }
 
 /// `{ok:true}` or `{ok:false, error:"auth"|...}`.
@@ -105,14 +139,21 @@ pub struct KeyTestResult {
     pub ok: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub error: Option<KeyTestError>,
+    /// HTTP status of the provider's answer, for the test probe only. Never sent to the page.
+    #[serde(skip)]
+    pub http_status: Option<u16>,
 }
 
 impl KeyTestResult {
     pub fn ok() -> Self {
-        Self { ok: true, error: None }
+        Self { ok: true, error: None, http_status: None }
     }
     pub fn fail(e: KeyTestError) -> Self {
-        Self { ok: false, error: Some(e) }
+        Self { ok: false, error: Some(e), http_status: None }
+    }
+    pub fn with_status(mut self, s: Option<u16>) -> Self {
+        self.http_status = s;
+        self
     }
 }
 

@@ -19,11 +19,11 @@
   let msg = $state<{ kind: "ok" | "error" | "info"; text: string } | null>(null);
   let confirmDelete = $state(false);
 
-  const problem = $derived(keyInput === "" ? null : validateKey(keyInput));
+  const problem = $derived(keyInput === "" ? null : validateKey(keyInput, provider));
   const shapeWarn = $derived(keyInput !== "" && !problem && !looksLikeProviderKey(provider, keyInput));
 
   async function save() {
-    const p = validateKey(keyInput);
+    const p = validateKey(keyInput, provider);
     if (p) { msg = { kind: "error", text: t(`pv.key.err.${p}`) }; return; }
     busy = "save"; msg = null;
     try {
@@ -39,7 +39,7 @@
   async function test() {
     const typed = keyInput === "" ? null : keyInput;
     if (typed !== null) {
-      const p = validateKey(typed);
+      const p = validateKey(typed, provider);
       if (p) { msg = { kind: "error", text: t(`pv.key.err.${p}`) }; return; }
     }
     busy = "test"; msg = { kind: "info", text: t("pv.key.testing") };

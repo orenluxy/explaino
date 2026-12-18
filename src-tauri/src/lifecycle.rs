@@ -203,9 +203,82 @@ impl Lifecycle {
     }
 }
 
+/// The app core, filled once at the end of `setup`. Tauri builds the config windows BEFORE `setup`, so a
+/// hidden page (settings, wizard, popup...) can call a command before `App` exists. A plain
+/// `State<Arc<App>>` then fails with "state not managed" and the page shows its load error the first time
+/// the user opens it (owner's Windows test, settings window). Every core command waits here instead.
+/// Managed before `build`, so the slot itself is always there.
+pub struct CoreSlot<T> {
+    value: std::sync::Mutex<Option<T>>,
+    ready: std::sync::Condvar,
+}
+
+impl<T: Clone> Default for CoreSlot<T> {
+    fn default() -> Self {
+        Self { value: std::sync::Mutex::new(None), ready: std::sync::Condvar::new() }
+    }
+}
+
+impl<T: Clone> CoreSlot<T> {
+    /// Fill the slot. A second call is ignored (the first core wins). Wakes every waiter.
+    pub fn set(&self, v: T) {
+        let mut g = self.value.lock().unwrap_or_else(|p| p.into_inner());
+        if g.is_none() {
+            *g = Some(v);
+        }
+        drop(g);
+        self.ready.notify_all();
+    }
+
+    /// The value now, without waiting.
+    pub fn get(&self) -> Option<T> {
+        self.value.lock().unwrap_or_else(|p| p.into_inner()).clone()
+    }
+
+    /// Wait up to `limit` for the value. Blocks: call it on the blocking pool, never on the UI thread.
+    /// `None` only when `setup` did not finish in time (the command then fails with `not_ready`).
+    pub fn wait(&self, limit: std::time::Duration) -> Option<T> {
+        let deadline = std::time::Instant::now() + limit;
+        let mut g = self.value.lock().unwrap_or_else(|p| p.into_inner());
+        loop {
+            if let Some(v) = g.as_ref() {
+                return Some(v.clone());
+            }
+            let now = std::time::Instant::now();
+            if now >= deadline {
+                return None;
+            }
+            g = self.ready.wait_timeout(g, deadline - now).unwrap_or_else(|p| p.into_inner()).0;
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn core_slot_a_command_before_setup_waits_and_gets_the_core() {
+        // The race of the owner's first Settings open: the page asks before `setup` filled the slot.
+        let slot = std::sync::Arc::new(CoreSlot::<u32>::default());
+        assert_eq!(slot.get(), None);
+        let s2 = slot.clone();
+        let waiter = std::thread::spawn(move || s2.wait(std::time::Duration::from_secs(10)));
+        std::thread::sleep(std::time::Duration::from_millis(50));
+        slot.set(7);
+        assert_eq!(waiter.join().unwrap(), Some(7), "an early command gets the core, not an error");
+        slot.set(8);
+        assert_eq!(slot.get(), Some(7), "the first core wins");
+        assert_eq!(slot.wait(std::time::Duration::ZERO), Some(7));
+    }
+
+    #[test]
+    fn core_slot_times_out_when_setup_never_finishes() {
+        let slot = CoreSlot::<u32>::default();
+        let t = std::time::Instant::now();
+        assert_eq!(slot.wait(std::time::Duration::from_millis(30)), None);
+        assert!(t.elapsed() >= std::time::Duration::from_millis(30));
+    }
 
     #[derive(Default)]
     struct Rec {

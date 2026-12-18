@@ -119,9 +119,51 @@ pub fn emit(ev: &str, fields: &[(&str, V<'_>)]) {
     }
 }
 
+/// Fields of the `key_check` fact: `provider` (wire name), `status` (HTTP status, 0 = no answer, e.g. a
+/// network failure or a check refused before any request) and `class` (`ok` or the `KeyTestError` code).
+pub fn key_check_fields(
+    provider: contracts::ProviderId,
+    status: Option<u16>,
+    result: &appcore::wire::KeyTestResult,
+) -> [(&'static str, V<'static>); 3] {
+    let name = match provider {
+        contracts::ProviderId::Anthropic => "anthropic",
+        contracts::ProviderId::OpenAI => "openai",
+        contracts::ProviderId::Google => "google",
+        contracts::ProviderId::DeepSeek => "deepseek",
+        contracts::ProviderId::OpenRouter => "openrouter",
+        contracts::ProviderId::ChatGptSignIn => "chatgpt_sign_in",
+    };
+    let class = match (result.ok, result.error) {
+        (true, _) => "ok",
+        (false, Some(e)) => e.code(),
+        (false, None) => "other",
+    };
+    [("provider", V::S(name)), ("status", V::N(u64::from(status.unwrap_or(0)))), ("class", V::S(class))]
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn key_check_line_has_provider_status_class_and_nothing_else() {
+        use appcore::wire::{KeyTestError, KeyTestResult};
+        let d = tempfile::tempdir().expect("tmp");
+        let p = Probe::from_env_value(Some(d.path().join("p.jsonl").into_os_string())).expect("on");
+        let f = key_check_fields(contracts::ProviderId::Anthropic, Some(404), &KeyTestResult::fail(KeyTestError::ModelUnavailable));
+        p.write("key_check", &f).expect("write");
+        let f = key_check_fields(contracts::ProviderId::OpenRouter, None, &KeyTestResult::ok());
+        p.write("key_check", &f).expect("write");
+        let text = std::fs::read_to_string(p.path()).expect("read");
+        let lines: Vec<serde_json::Value> = text.lines().map(|l| serde_json::from_str(l).expect("json")).collect();
+        assert_eq!(lines[0]["provider"], "anthropic");
+        assert_eq!(lines[0]["status"], 404);
+        assert_eq!(lines[0]["class"], "model_unavailable");
+        assert_eq!(lines[1]["class"], "ok");
+        assert_eq!(lines[1]["status"], 0);
+        assert_eq!(lines[0].as_object().expect("obj").len(), 5, "t_ms, ev, provider, status, class only");
+    }
 
     #[test]
     fn off_when_the_variable_is_unset_or_empty() {
