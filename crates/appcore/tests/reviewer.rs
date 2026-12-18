@@ -73,7 +73,8 @@ fn rt_hotkey_providers_keys() {
     *rig.key_tester.result.lock().unwrap() = Err(ProviderError::Auth);
     assert_eq!(ok(&rig, "provider_key_test", json!({"provider":"openai","key":"bad"})), json!({"ok": false, "error": "auth"}));
     ok(&rig, "provider_key_delete", json!({"provider":"openai"}));
-    assert_eq!(ok(&rig, "provider_key_test", json!({"provider":"openai","key":null})), json!({"ok": false, "error": "auth"}));
+    // deleted, nothing typed: "no key saved", not "the provider rejected the key" (lane keyfix)
+    assert_eq!(ok(&rig, "provider_key_test", json!({"provider":"openai","key":null})), json!({"ok": false, "error": "no_key"}));
     let e = err(&rig, "provider_key_save", json!({"provider":"openai","key":"   "}));
     assert_eq!(e["code"], "empty_key");
     // bad provider name

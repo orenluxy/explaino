@@ -83,6 +83,8 @@ impl LaunchPorts for Ports {
         let builder = tauri::Builder::default()
             .manage(life.clone())
             .manage(Arc::new(crate::lifecycle::WizardGate::default()))
+            // The config windows exist before `setup`: their pages may call a core command first. They wait here.
+            .manage(Arc::new(crate::lifecycle::CoreSlot::<Arc<App>>::default()))
             .invoke_handler(commands::handler())
             .on_window_event(|window, event| {
                 // The app lives in the tray: closing a window hides it. The windows are reused.
@@ -197,6 +199,9 @@ fn setup(app: &mut tauri::App, life: Arc<Lifecycle>, hook: Option<Arc<Hook>>, da
     app.manage(core.clone());
     app.manage(host);
     app.manage(Arc::new(SelftestState { version, state }));
+    // Last: every core command that waited (a page that loaded before `setup` ended) runs now.
+    app.state::<Arc<crate::lifecycle::CoreSlot<Arc<App>>>>().set(core.clone());
+    probe::emit("core_ready", &[]);
 
     // 4: timers.
     std::thread::Builder::new().name("tick".into()).spawn(move || loop {

@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
 use zeroize::Zeroize;
-use contracts::{Attachment, AttachmentKind, AttachmentOrigin, Level, ProviderError, ProviderId, Rect, Settings};
+use contracts::{Attachment, AttachmentKind, AttachmentOrigin, Level, ProviderId, Rect, Settings};
 use engine::traits::{Capturer, Clock, History, ProviderFactory, Redactor, SettingsStore};
 use engine::{Decision, Deps, Engine, FollowUp, RetryOpts, Trigger, Update, UserError};
 use prompt::QuickAction;
@@ -106,7 +106,7 @@ impl Services {
         let providers: Arc<dyn ProviderFactory> = Arc::new(crate::adapters::RealProviderFactory::new());
         Services {
             history: Arc::new(crate::adapters::HistoryAdapter::new(&data_dir, cipher)),
-            key_tester: Arc::new(crate::adapters::ProviderKeyTester::new(providers.clone())),
+            key_tester: Arc::new(crate::adapters::ProviderKeyTester::real()),
             signin: Arc::new(crate::adapters::BrowserSignIn::new(opener)),
             redactor: Arc::new(crate::adapters::RedactorAdapter::default()),
             clock: Arc::new(engine::traits::SystemClock),
@@ -470,26 +470,30 @@ impl App {
         if key.is_empty() {
             return Err(IpcError::with_field("empty_key", "key"));
         }
+        // A sign-in token or an admin key never works as an API key: refuse it before it is stored.
+        if crate::adapters::key_kind_problem(provider, key.expose()).is_some() {
+            return Err(IpcError::with_field("wrong_key_kind", "key"));
+        }
         let k = secret_key(provider, PURPOSE_API_KEY).ok_or_else(IpcError::internal)?;
         self.core.secrets.set(&k, &key).map_err(|_| IpcError::with_message("secret_store", "the key could not be stored"))
     }
 
+    /// The result carries the HTTP status of the provider's answer (`http_status`, test probe only; it is
+    /// never serialised to the page). Never the key, never the body.
     pub fn provider_key_test(&self, provider: ProviderId, key: Option<String>) -> KeyTestResult {
         let key = match key.map(|k| k.trim().to_string()).filter(|k| !k.is_empty()) {
             Some(k) => SecretString::new(k),
             None => match read_key(self.core.secrets.as_ref(), provider) {
                 Some(k) => k,
-                None => return KeyTestResult::fail(KeyTestError::Auth),
+                // Nothing typed, nothing saved: say so. This used to read "the provider rejected the key".
+                None => return KeyTestResult::fail(KeyTestError::NoKey),
             },
         };
-        match self.core.key_tester.test(provider, &key) {
-            Ok(()) => KeyTestResult::ok(),
-            Err(ProviderError::Auth) => KeyTestResult::fail(KeyTestError::Auth),
-            Err(ProviderError::RateLimited { .. }) => KeyTestResult::fail(KeyTestError::RateLimited),
-            Err(ProviderError::Network(_)) => KeyTestResult::fail(KeyTestError::Network),
-            Err(ProviderError::Unsupported(_)) => KeyTestResult::fail(KeyTestError::Unsupported),
-            Err(_) => KeyTestResult::fail(KeyTestError::Other),
+        if let Some(e) = crate::adapters::key_kind_problem(provider, key.expose()) {
+            return KeyTestResult::fail(e);
         }
+        let check = self.core.key_tester.test_detailed(provider, &key);
+        crate::adapters::classify_key_check(&check).with_status(check.http_status)
     }
 
     pub fn provider_key_delete(&self, provider: ProviderId) -> IpcResult<()> {

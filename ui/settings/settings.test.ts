@@ -112,6 +112,16 @@ describe("key handling", () => {
     expect(validateKey("מפתח-עברי-ארוך")).toBe("non_ascii");
     expect(validateKey("  sk-abcdefgh1234\n")).toBeNull();
   });
+  it("refuses a Claude sign-in token or admin key as an Anthropic API key, with a string in both languages", () => {
+    expect(validateKey("sk-ant-oat01-abcdefgh", "anthropic")).toBe("wrong_kind");
+    expect(validateKey(" sk-ant-admin01-abcdefgh\n", "anthropic")).toBe("wrong_kind");
+    expect(validateKey("sk-ant-api03-abcdefgh", "anthropic")).toBeNull();
+    expect(validateKey("sk-ant-oat01-abcdefgh", "openai")).toBeNull();
+    for (const lang of ["he", "en"]) {
+      const s = JSON.parse(readFileSync(join(dir, `strings.${lang}.json`), "utf8")) as Record<string, string>;
+      expect(s["pv.key.err.wrong_kind"]).toBeTruthy();
+    }
+  });
   it("soft shape hint", () => {
     expect(looksLikeProviderKey("anthropic", "sk-ant-xyz")).toBe(true);
     expect(looksLikeProviderKey("anthropic", "AIzaXXXX")).toBe(false);
