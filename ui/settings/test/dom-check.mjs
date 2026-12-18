@@ -161,6 +161,21 @@ try {
     check(`${lang}: ValueTooLarge message names the field`, msg.includes(field) && msg.length > field.length + 10, msg);
   }
 
+  // the window is reused (hidden, shown again): a copy saved elsewhere meanwhile is read on show, but never over unsaved edits
+  await open(`mock=1&lang=en`);
+  await ev(`globalThis.__mockStore.patch({hotkey:'Ctrl+Alt+K'})`);
+  await ev(`document.dispatchEvent(new Event('visibilitychange'))`);
+  await sleep(400);
+  await click("#tab-sec-hotkeys");
+  const reloaded = await ev(`document.querySelector('[data-testid=hk-main-value]').textContent`);
+  check("show again: a newer stored hotkey is loaded (no stale draft to save back)", reloaded.includes("K"), reloaded);
+  await setValue("#about-me", "typed, unsaved");
+  await ev(`globalThis.__mockStore.patch({hotkey:'Ctrl+Alt+J', about_me:'from elsewhere'})`);
+  await ev(`document.dispatchEvent(new Event('visibilitychange'))`);
+  await sleep(400);
+  const kept2 = await ev(`JSON.stringify({about:document.querySelector('#about-me').value,hk:document.querySelector('[data-testid=hk-main-value]').textContent})`);
+  check("show again with unsaved edits: the draft is kept, nothing is overwritten", kept2.includes("typed, unsaved") && kept2.includes("K") && !kept2.includes("J"), kept2);
+
   // dropped legacy key fields are shown, and the matching card is flagged
   await open(`mock=1&lang=en&scenario=dropped,nokeys`);
   await pick("openai");

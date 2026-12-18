@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { LIMITS, checkLimits, clampChars, countChars } from "./limits";
 import { DEFAULT_NEW_RULE_ACTION, addRule, validatePattern } from "./globs";
 import { HARD_CONFLICTS, blockingReasons, canDelete, deleteErrorDetail, emptySlot, hasHardConflict, normalizeSettings, reconcileAfterSave, runDelete, runSave, withTimeout, CALL_TIMEOUT_MS, beginSave, endSave, beginDelete, endDelete, initialOps, canRevert, canSave, describeSaveError, guardedHotkeyCheck, type Slots } from "./save-logic";
-import { FALLBACK_LANGUAGES, loadScreen, type LoadDeps } from "./load-logic";
+import { FALLBACK_LANGUAGES, loadScreen, mayReloadOnShow, type LoadDeps } from "./load-logic";
 import { privacyFor, warnKey } from "./privacy";
 import { createSettingsMock, defaultSettings } from "./mock";
 import type { HotkeyReport, Settings } from "./types";
@@ -201,6 +201,18 @@ describe("delete everything (finding 10)", () => {
     const he = JSON.parse(readFileSync(join(__dirname, "strings.he.json"), "utf8")) as Record<string, string>;
     expect(he["pr.delete.failed"]).toMatch(/[֐-׿]/);
     expect(he["pr.delete.failed"]).not.toContain("{detail}");
+  });
+});
+
+describe("reload on show (a stale copy must not be saved over a newer one)", () => {
+  const base = { phase: "ready" as const, dirty: false, saving: false, deleting: false };
+  it("reloads only a ready, clean screen with no save or delete running", () => {
+    expect(mayReloadOnShow(base)).toBe(true);
+    expect(mayReloadOnShow({ ...base, dirty: true })).toBe(false);
+    expect(mayReloadOnShow({ ...base, saving: true })).toBe(false);
+    expect(mayReloadOnShow({ ...base, deleting: true })).toBe(false);
+    expect(mayReloadOnShow({ ...base, phase: "loading" })).toBe(false);
+    expect(mayReloadOnShow({ ...base, phase: "failed" })).toBe(false);
   });
 });
 

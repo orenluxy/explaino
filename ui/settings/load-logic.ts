@@ -45,3 +45,10 @@ export async function loadScreen(d: LoadDeps): Promise<Screen> {
     failed,
   };
 }
+
+/** The settings window is created once and only hidden. When it is shown again, the stored copy may be newer
+ *  (the wizard saved a provider or hotkeys; another save ran). A save from the old draft would write the stale
+ *  copy over it. So: reload on show, but only when there is nothing of the user's to lose. */
+export function mayReloadOnShow(s: { phase: "loading" | "ready" | "failed"; dirty: boolean; saving: boolean; deleting: boolean }): boolean {
+  return s.phase === "ready" && !s.dirty && !s.saving && !s.deleting;
+}

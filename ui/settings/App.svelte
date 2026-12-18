@@ -4,7 +4,7 @@
   import { api } from "./ipc";
   import { droppedProviders, fieldKey } from "./errors";
   import { makeT, type Strings } from "./i18n";
-  import { loadScreen, type Part } from "./load-logic";
+  import { loadScreen, mayReloadOnShow, type Part } from "./load-logic";
   import { SECTIONS, keyTarget, sectionForReason, rememberSection, rememberedSection, type SectionId } from "./nav-logic";
   import {
     beginDelete, beginSave, blockingReasons, canRevert, canSave, describeSaveError, emptySlot, endDelete, endSave, guardedHotkeyCheck,
@@ -102,15 +102,17 @@
   const reasons = $derived(phase === "ready" ? blockingReasons($state.snapshot(draft) as Settings, $state.snapshot(slots) as Slots, true) : ["not_ready"]);
   const blocking = $derived(reasons.length > 0);
 
-  async function loadAll() {
+  async function loadAll(onlyIfClean = false) {
     const sc = await loadScreen(api);
+    // A reload on show must not overwrite what the user typed while it ran.
+    if (onlyIfClean && !mayReloadOnShow({ phase, dirty, saving: ops.saving, deleting: ops.deleting })) return;
     draft = sc.loaded.settings;
     saved = JSON.stringify(sc.loaded.settings);
     languages = sc.languages; statuses = sc.statuses; paused = sc.paused; info = sc.info;
     failedParts = sc.failed;
     loadStatus = sc.loaded.status;
     dropped = sc.loaded.dropped_secret_fields;
-    noticeOpen = { dropped: true, status: true };
+    if (!onlyIfClean) noticeOpen = { dropped: true, status: true };
     ops.saveUnknown = false;
   }
   function start() {
@@ -121,9 +123,19 @@
     start();
     // The window is reused (closing hides it). A load that failed while it was hidden is retried when it is shown
     // again, so the user never meets a stale error. The backend already waits for the core (CoreSlot).
-    const onVisible = () => { if (document.visibilityState === "visible" && phase === "failed") start(); };
+    // A load that worked is read again on show when nothing is unsaved: the wizard (or another save) may have
+    // changed the stored copy, and a later save must not write the stale one back.
+    const onVisible = () => {
+      if (document.visibilityState !== "visible") return;
+      if (phase === "failed") start();
+      else if (mayReloadOnShow({ phase, dirty, saving: ops.saving, deleting: ops.deleting })) void loadAll(true).catch(() => undefined);
+    };
     document.addEventListener("visibilitychange", onVisible);
-    return () => document.removeEventListener("visibilitychange", onVisible);
+    window.addEventListener("focus", onVisible);
+    return () => {
+      document.removeEventListener("visibilitychange", onVisible);
+      window.removeEventListener("focus", onVisible);
+    };
   });
 
   // Retry one part without touching the user's unsaved edits.

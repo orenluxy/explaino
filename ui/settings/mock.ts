@@ -36,6 +36,8 @@ export function createSettingsMock(search: string): Invoke {
   if (scenarios.has("light")) settings.appearance = "light";
   let signedIn = false;
   let paused = false;
+  // Test hook (mock build only): change the stored copy behind the page's back, like another window's save.
+  (globalThis as { __mockStore?: unknown }).__mockStore = { patch: (p: Partial<Settings>) => { settings = { ...settings, ...p }; } };
   const wait = () => new Promise<void>((r) => setTimeout(r, scenarios.has("slow") ? 400 : 0));
 
   const status = (): ProviderStatus[] =>
