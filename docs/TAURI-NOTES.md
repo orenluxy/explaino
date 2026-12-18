@@ -87,9 +87,13 @@ UNVERIFIED at runtime:
 - the popup is placed near the cursor with the menu's rule (`shell::menu::place_near_cursor`); no remembered positions (`window-state.json` is reserved, not written);
 - the clipboard owner is the settings window handle (`SetClipboardData` fails with no owner);
 - the single-instance mutex name comes from the config identifier;
-- a window `selftest` was added to `tauri.conf.json` (the page exists, no window did).
+- a window `selftest` was added to `tauri.conf.json` (the page exists, no window did);
+- region overlay (V6): the `region` window covers the FULL rectangle of the monitor under the cursor, takes focus, gets `region_open`; the page
+  sends the rectangle and its viewport in CSS pixels (`region_done`) or `region_cancel`; `Host::finish_region` hides the window and waits (1 s cap),
+  waits 50 ms more, maps with physical client size / CSS viewport per axis (`shell::region::to_physical`) and calls `App::region_selected`.
+  DWM hide transitions are turned off for that window. Not run: focus on show, the hide timing, that the previous app is in front again at capture.
 
 TODO that needs a product decision (not invented): update public key (none compiled in, so the client is inert), a user setting "automatic updates",
 the previous version for `Watchdog::track` (nothing records it, so a failed update is pinned but never rolled back), running the installer,
-a real `Reverter` (verify the signature first), notice to the user when a hotkey is taken, the region overlay (V6), the first-run wizard,
+a real `Reverter` (verify the signature first), notice to the user when a hotkey is taken, the first-run wizard,
 and whether the updater's own files join `appcore::EXTRA_OWNED_FILES`.

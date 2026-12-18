@@ -257,6 +257,45 @@ async fn ui_ready(window: tauri::WebviewWindow, life: State<'_, Arc<crate::lifec
     Ok(())
 }
 
+// ------------------------------------------------------------------ region overlay (V6, glue: the window first, then appcore)
+
+/// The user confirmed a rectangle (CSS pixels of the overlay viewport). `Host::finish_region` hides the
+/// window and waits for it BEFORE anything is captured, maps the rectangle to physical pixels and hands it
+/// to `App::region_selected`. Only the region window may call it (its capability file, and the label check).
+#[tauri::command(rename_all = "snake_case")]
+async fn region_done(
+    window: tauri::WebviewWindow,
+    host: State<'_, Arc<Host>>,
+    core: Core<'_>,
+    rect: shell::region::CssRect,
+    viewport: shell::region::CssSize,
+) -> Res<()> {
+    finish_region(window, host, core, Some((rect, viewport))).await
+}
+
+/// Escape, a right click or focus loss: hide the overlay; nothing is captured.
+#[tauri::command(rename_all = "snake_case")]
+async fn region_cancel(window: tauri::WebviewWindow, host: State<'_, Arc<Host>>, core: Core<'_>) -> Res<()> {
+    finish_region(window, host, core, None).await
+}
+
+async fn finish_region(
+    window: tauri::WebviewWindow,
+    host: State<'_, Arc<Host>>,
+    core: Core<'_>,
+    selection: Option<(shell::region::CssRect, shell::region::CssSize)>,
+) -> Res<()> {
+    if window.label() != crate::contract::REGION {
+        return Err(IpcError::new("wrong_window"));
+    }
+    let host = Arc::clone(host.inner());
+    let core = Arc::clone(core.inner());
+    // Waits for the UI thread (the hide), so never on the UI thread itself: the blocking pool.
+    tauri::async_runtime::spawn_blocking(move || host.finish_region(selection, &core))
+        .await
+        .map_err(|_| IpcError::internal())?
+}
+
 /// The handler Tauri installs. Every command above, once; `contract.rs` checks the list.
 pub fn handler() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
     tauri::generate_handler![
@@ -297,5 +336,7 @@ pub fn handler() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static 
         selftest_run,
         selftest_copy,
         ui_ready,
+        region_done,
+        region_cancel,
     ]
 }

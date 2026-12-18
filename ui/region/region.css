@@ -1,0 +1,39 @@
+/* Region overlay (V6). The window is transparent: the page itself is the dim. */
+html, body {
+  background: transparent;
+  height: 100%;
+  overflow: hidden;
+  user-select: none;
+  -webkit-user-select: none;
+  cursor: crosshair;
+}
+#app { position: fixed; inset: 0; }
+
+.region-dim {
+  position: fixed;
+  inset: 0;
+  background: rgb(0 0 0 / 0.42);
+}
+/* The rectangle stays clear; its huge shadow dims everything around it. */
+.region-box {
+  position: fixed;
+  box-sizing: border-box;
+  border: 1px solid #fff;
+  outline: 1px solid rgb(0 0 0 / 0.6);
+  box-shadow: 0 0 0 100000px rgb(0 0 0 / 0.42);
+}
+.region-hint {
+  position: fixed;
+  top: var(--space-6);
+  left: 50%;
+  transform: translateX(-50%);
+  padding: var(--space-2) var(--space-4);
+  border-radius: var(--radius-md);
+  background: rgb(0 0 0 / 0.72);
+  color: #fff;
+  pointer-events: none;
+  white-space: nowrap;
+}
+[hidden] { display: none !important; }
+/* Confirmed: nothing may be drawn while the shell hides the window and captures the screen. */
+.region-clear, .region-clear * { visibility: hidden !important; background: transparent !important; box-shadow: none !important; }
