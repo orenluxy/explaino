@@ -39,7 +39,7 @@ pub const WIZARD: &str = "wizard";
 /// (a test below reads the config and compares).
 pub const MENU_SIZE: (u32, u32) = (240, 176);
 /// Logical size of the answer popup (`popup` window in `tauri.conf.json`).
-pub const POPUP_SIZE: (u32, u32) = (420, 260);
+pub const POPUP_SIZE: (u32, u32) = (480, 560);
 
 /// The `menu_open` payload: the cursor in physical pixels, camelCase (`ui/menu/ipc.ts`).
 pub fn menu_open_payload(cursor: (i32, i32)) -> serde_json::Value {

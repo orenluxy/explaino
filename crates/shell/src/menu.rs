@@ -114,7 +114,7 @@ pub(crate) fn pick_monitor(cursor: (i32, i32), monitors: &[MonitorInfo]) -> Opti
 ///
 /// The size is scaled by the scale of the monitor the cursor is on. The menu opens to the lower right of the cursor.
 /// If it does not fit, it flips to the left of the cursor and/or above it; then it is clamped into the work area.
-/// A menu larger than the work area is pinned to the work area's top-left corner. `None` only for an empty monitor list.
+/// A menu larger than the work area is shrunk to the work area and pinned to its top-left corner. `None` only for an empty monitor list.
 ///
 /// Applying the result across monitors with different DPI: set the POSITION first, then the SIZE (a window moved
 /// with the size of the old monitor gets rescaled by Windows when it lands on the new one). Use physical units.
@@ -126,11 +126,12 @@ pub fn place_near_cursor(
     let idx = pick_monitor(cursor, monitors)?;
     let m = &monitors[idx];
     let scale = if m.scale.is_finite() && m.scale > 0.0 { m.scale.min(16.0) } else { 1.0 };
-    let w = ((logical_size.0 as f64) * scale).round().clamp(1.0, u32::MAX as f64) as i64;
-    let h = ((logical_size.1 as f64) * scale).round().clamp(1.0, u32::MAX as f64) as i64;
+    let wa = &m.work_area;
+    // A window never gets bigger than the work area it sits in (480x560 popup on a small screen).
+    let w = (((logical_size.0 as f64) * scale).round().clamp(1.0, u32::MAX as f64) as i64).min((wa.width as i64).max(1));
+    let h = (((logical_size.1 as f64) * scale).round().clamp(1.0, u32::MAX as f64) as i64).min((wa.height as i64).max(1));
     let gap = (CURSOR_GAP_LOGICAL * scale).round() as i64;
     let (cx, cy) = (cursor.0 as i64, cursor.1 as i64);
-    let wa = &m.work_area;
     let (left, top, right_edge, bottom_edge) = (wa.x as i64, wa.y as i64, right(wa), bottom(wa));
 
     let mut x = cx + gap;
@@ -290,6 +291,13 @@ mod tests {
         let m = [mon(100, 50, 200, 100, 1.0)];
         let r = place((150, 80), (400, 300), &m);
         assert_eq!((r.x, r.y), (100, 50));
+    }
+
+    #[test]
+    fn a_window_bigger_than_the_work_area_is_shrunk_to_it() {
+        let m = [mon(100, 50, 300, 200, 1.0)];
+        let r = place((150, 80), (480, 560), &m);
+        assert_eq!(r, Rect { x: 100, y: 50, width: 300, height: 200 });
     }
 
     #[test]
