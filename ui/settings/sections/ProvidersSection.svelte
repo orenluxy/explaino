@@ -14,7 +14,7 @@
   const configured = (id: ProviderId) => (id === "openrouter" ? find(id).signed_in : find(id).has_key);
   const optionText = (id: ProviderId) => (configured(id) ? `${t(`pv.name.${id}`)} (${t("pv.opt.configured")})` : t(`pv.name.${id}`));
 
-  // Only the chosen provider's card is shown. It starts on the provider in use. This is a view choice, not a setting.
+  // Only the chosen provider's card is visible. It starts on the provider in use. This is a view choice, not a setting.
   // svelte-ignore state_referenced_locally
   let picked = $state<ProviderId>(draft.provider ?? "anthropic");
 </script>
@@ -40,9 +40,12 @@
   </select>
 
   <div class="se-cards se-cards--one">
-    {#key picked}
-      <ProviderCard provider={picked} status={find(picked)} confirmOn={draft.confirm_low_privacy} active={draft.provider === picked}
-        reenter={reenter.includes(picked)} {t} onUse={() => (draft.provider = picked)} {onChanged} />
-    {/key}
+    <!-- Every card stays mounted and only the chosen one is shown, so a key typed but not saved survives switching. -->
+    {#each [...direct, "openrouter" as ProviderId] as id (id)}
+      <div class="se-card-slot" hidden={id !== picked}>
+        <ProviderCard provider={id} status={find(id)} confirmOn={draft.confirm_low_privacy} active={draft.provider === id}
+          reenter={reenter.includes(id)} {t} onUse={() => (draft.provider = id)} {onChanged} />
+      </div>
+    {/each}
   </div>
 </section>

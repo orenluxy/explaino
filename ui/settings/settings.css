@@ -38,6 +38,7 @@ html, body { block-size: 100%; }
 .se-nav-link:hover { border-color: var(--color-border); }
 .se-nav-link:focus-visible { outline: var(--focus-ring) solid var(--color-accent); outline-offset: 2px; }
 .se-page[hidden] { display: none; } /* one section at a time */
+.se-card-slot[hidden] { display: none; } /* one provider card visible at a time */
 .se-quick { margin-block-end: var(--space-3); }
 .se-pick { display: block; margin-block-end: var(--space-3); }
 .se-cards--one { grid-template-columns: minmax(0, 1fr); }

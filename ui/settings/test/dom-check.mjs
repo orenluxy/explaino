@@ -106,11 +106,19 @@ try {
     check(`${lang}: only the selected tab is in the tab order`, JSON.parse(tabIdx).filter((x) => x === 0).length === 1, tabIdx);
     // providers: one dropdown, exactly one card
     await click("#tab-sec-providers");
-    const nCards = await ev(`document.querySelectorAll('.se-provider').length`);
+    const nCards = await ev(`[...document.querySelectorAll('.se-provider')].filter(e=>e.offsetParent!==null).length`);
     const opts = await ev(`JSON.stringify([...document.querySelectorAll('#pv-pick option')].map(o=>o.textContent.trim()))`);
     check(`${lang}: provider dropdown lists 5 providers and shows exactly one card`, nCards === 1 && JSON.parse(opts).length === 5, `${nCards} ${opts}`);
+    // a key typed but not saved survives switching to another provider and back
+    await pick("openai");
+    await ev(`(()=>{const e=document.querySelector('#pv-openai-key');e.value='typed-not-saved';e.dispatchEvent(new Event('input',{bubbles:true}));})()`);
     await pick("deepseek");
-    const nCards2 = await ev(`JSON.stringify([...document.querySelectorAll('.se-provider')].map(c=>c.dataset.provider))`);
+    await pick("openai");
+    const kept = await ev(`document.querySelector('#pv-openai-key').value`);
+    check(`${lang}: unsaved typed key survives switching provider`, kept === "typed-not-saved", kept);
+    await ev(`(()=>{const e=document.querySelector('#pv-openai-key');e.value='';e.dispatchEvent(new Event('input',{bubbles:true}));})()`);
+    await pick("deepseek");
+    const nCards2 = await ev(`JSON.stringify([...document.querySelectorAll('.se-provider')].filter(e=>e.offsetParent!==null).map(c=>c.dataset.provider))`);
     check(`${lang}: choosing a provider swaps the single card`, nCards2 === '["deepseek"]', nCards2);
     await pick("openai");
 
@@ -166,7 +174,7 @@ try {
   const marks = await ev(`JSON.stringify(Object.fromEntries([...document.querySelectorAll('#pv-pick option')].map(o=>[o.value,o.textContent.includes('configured')])))`);
   check("dropdown marks only the configured provider (anthropic in the mock)", marks === '{"anthropic":true,"openai":false,"google":false,"deepseek":false,"openrouter":false}', marks);
   await click("[data-testid=pv-quick-openrouter]");
-  const orCard = await ev(`JSON.stringify({card:[...document.querySelectorAll('.se-provider')].map(c=>c.dataset.provider),signin:[...document.querySelectorAll('.se-provider button')].some(b=>b.textContent.includes('Sign in'))})`);
+  const orCard = await ev(`JSON.stringify({card:[...document.querySelectorAll('.se-provider')].filter(e=>e.offsetParent!==null).map(c=>c.dataset.provider),signin:[...document.querySelectorAll('.se-provider button')].filter(e=>e.offsetParent!==null).some(b=>b.textContent.includes('Sign in'))})`);
   check("OpenRouter quick button shows its card with the sign-in button", orCard === '{"card":["openrouter"],"signin":true}', orCard);
 
   // about-me: a long paste is cut by code points, and the user is told
