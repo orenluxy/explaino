@@ -98,6 +98,10 @@ impl Anthropic {
         if thinking_off(&req.model) {
             body["thinking"] = json!({"type": "disabled"});
         }
+        if medium_effort_no_upfront_thinking(&req.model) {
+            body["output_config"] = json!({"effort": "medium"});
+            body["thinking"] = json!({"type": "between_tools"});
+        }
         Ok(body)
     }
 }
@@ -109,6 +113,15 @@ impl Anthropic {
 /// Opus 5.5 return HTTP 400 for `disabled`.
 fn thinking_off(model: &str) -> bool {
     model.starts_with("claude-haiku-5")
+}
+
+/// Claude Sonnet 5.5 (the default model): `output_config.effort = "medium"` (Messages API, stable; the default
+/// for this model is `high`). Thinking counts toward `max_tokens` and our first answer has 256 tokens, so
+/// up-front thinking could use them all: `thinking: {"type": "between_tools"}` is the lowest thinking setting
+/// (`"disabled"` returns HTTP 400 on this model) and is accepted at `medium`. Source: Claude API docs "Effort"
+/// and "Prompting Claude Sonnet 5.5" (18/12/2026). UNVERIFIED against the live API (needs a key).
+fn medium_effort_no_upfront_thinking(model: &str) -> bool {
+    model.starts_with("claude-sonnet-5-5")
 }
 
 fn attachment_block(a: &Attachment) -> Result<Value, ProviderError> {
@@ -585,11 +598,23 @@ mod tests {
         r.model = "claude-haiku-5-5".into();
         let _ = adapter(&m).stream(&r);
         assert_eq!(m.last_body()["thinking"], json!({"type": "disabled"}));
-        for other in ["claude-sonnet-5-5", "claude-opus-5-5", "claude-test"] {
+        for other in ["claude-opus-5-5", "claude-test"] {
             r.model = other.into();
             let _ = adapter(&m).stream(&r);
             assert!(m.last_body().get("thinking").is_none(), "{other}");
+            assert!(m.last_body().get("output_config").is_none(), "{other}");
         }
+    }
+
+    #[test]
+    fn sonnet_5_5_runs_at_medium_effort_without_up_front_thinking_and_never_sends_disabled() {
+        let m = Mock::ok(vec![]);
+        let mut r = req(vec![]);
+        r.model = "claude-sonnet-5-5".into();
+        let _ = adapter(&m).stream(&r);
+        let b = m.last_body();
+        assert_eq!(b["output_config"], json!({"effort": "medium"}));
+        assert_eq!(b["thinking"], json!({"type": "between_tools"}));
     }
 
     #[test]

@@ -125,24 +125,26 @@ impl Redactor for RedactorAdapter {
 
 /// Model ids, one place to change; the eval bench (T17) tunes them. Small, fast, vision-capable models.
 /// Checked 18/12/2026 (lane keyfix):
-/// - Anthropic `claude-haiku-5-5`: current Haiku (Anthropic model table). The old `claude-sonnet-4-5` was
-///   RETIRED on the Claude API on 30/11/2026, so every request with it gets HTTP 404.
-/// - OpenRouter `anthropic/claude-haiku-5.5`: present in OpenRouter's public `GET /api/v1/models` today
-///   (`anthropic/claude-sonnet-4.5` is still listed there, but its Anthropic upstream is retired).
-/// - Google `gemini-3.5-flash`: UNVERIFIED against Google's own list (needs a key). Chosen because
-///   OpenRouter lists `google/gemini-3.5-flash` and no longer lists `google/gemini-2.5-flash`.
+/// - Anthropic `claude-sonnet-5-5`: current Sonnet (Anthropic model table, 18/12/2026); the owner chose it as
+///   the default, at medium effort (`providers::anthropic`). The old `claude-sonnet-4-5` was RETIRED on the
+///   Claude API on 30/11/2026, so every request with it gets HTTP 404.
+/// - OpenRouter `anthropic/claude-sonnet-5.5`: present in OpenRouter's public `GET /api/v1/models` (checked
+///   18/12/2026; `anthropic/claude-sonnet-4.5` is still listed there, but its Anthropic upstream is retired).
+/// - Google `gemini-3.6-flash`: listed as Stable on Google's model page (aistudio.google.com/docs/models,
+///   read 18/12/2026). The old `gemini-3.5-flash` is NOT on that page (only `gemini-3.5-flash-lite` is).
+///   Not called with a key: UNVERIFIED live.
 /// - OpenAI `gpt-4o-mini`: still listed on OpenRouter as `openai/gpt-4o-mini`; old, kept, not re-checked.
-/// - DeepSeek `deepseek-flash`: UNVERIFIED and probably not a real id (OpenRouter shows
-///   `deepseek/deepseek-v4.1-flash`; DeepSeek's own API names are not checked). Left for the owner.
+/// - DeepSeek `deepseek-flash`: IS a real id: DeepSeek's pricing page lists `deepseek-flash` (served by
+///   DeepSeek-V4.1-Flash-1214) and `deepseek-v4-pro`. Kept. Not called with a key.
 ///
 /// A wrong id now shows as "model not available" in "Check key", never as "key rejected".
 pub fn default_model(id: ProviderId) -> &'static str {
     match id {
-        ProviderId::Anthropic => "claude-haiku-5-5",
+        ProviderId::Anthropic => "claude-sonnet-5-5",
         ProviderId::OpenAI => "gpt-4o-mini",
-        ProviderId::Google => "gemini-3.5-flash",
+        ProviderId::Google => "gemini-3.6-flash",
         ProviderId::DeepSeek => "deepseek-flash",
-        ProviderId::OpenRouter => "anthropic/claude-haiku-5.5",
+        ProviderId::OpenRouter => "anthropic/claude-sonnet-5.5",
         ProviderId::ChatGptSignIn => "",
     }
 }
@@ -254,7 +256,15 @@ impl KeyTester for ProviderKeyTester {
     }
 }
 
-/// Records the status of the one request that goes through it. Never a header, never the body.
+/// True for the body of an HTTP 400 that says the MODEL does not exist ("Model Not Exist" at DeepSeek, "unknown
+/// model" elsewhere). Such an answer is "model not available", like a 404, and not an unknown failure.
+fn says_unknown_model(body: &[u8]) -> bool {
+    let t = String::from_utf8_lossy(body).to_ascii_lowercase();
+    t.contains("model") && ["not exist", "unknown", "not found", "invalid model", "does not exist"].iter().any(|p| t.contains(p))
+}
+
+/// Records the status of the one request that goes through it. Never a header; the body is read only on an
+/// HTTP 400 (first 4 KB, to see whether the model is unknown), kept nowhere, and passed on unchanged.
 struct StatusTap {
     inner: Arc<dyn HttpTransport>,
     status: Mutex<Option<u16>>,
@@ -262,8 +272,18 @@ struct StatusTap {
 
 impl HttpTransport for StatusTap {
     fn post(&self, req: providers::HttpRequest) -> Result<providers::HttpResponse, ProviderError> {
-        let resp = self.inner.post(req)?;
-        *self.status.lock().unwrap_or_else(|p| p.into_inner()) = Some(resp.status);
+        let mut resp = self.inner.post(req)?;
+        let mut status = resp.status;
+        if status == 400 {
+            use std::io::Read;
+            let mut head = Vec::new();
+            let _ = resp.body.by_ref().take(4096).read_to_end(&mut head);
+            if says_unknown_model(&head) {
+                status = 404; // the same class as "model not found"
+            }
+            resp.body = Box::new(std::io::Cursor::new(head).chain(std::mem::replace(&mut resp.body, Box::new(std::io::empty()))));
+        }
+        *self.status.lock().unwrap_or_else(|p| p.into_inner()) = Some(status);
         Ok(resp)
     }
 }

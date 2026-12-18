@@ -124,6 +124,27 @@ fn key_kind_problem_spots_sign_in_tokens_and_admin_keys() {
 }
 
 #[test]
+fn default_models_are_the_chosen_current_ids() {
+    use appcore::adapters::default_model;
+    assert_eq!(default_model(ProviderId::Anthropic), "claude-sonnet-5-5");
+    assert_eq!(default_model(ProviderId::OpenRouter), "anthropic/claude-sonnet-5.5");
+    assert_eq!(default_model(ProviderId::DeepSeek), "deepseek-flash");
+    assert_ne!(default_model(ProviderId::Google), "gemini-3.5-flash", "not on Google's model page");
+}
+
+#[test]
+fn an_unknown_model_answered_with_400_is_model_unavailable_not_other() {
+    use appcore::adapters::classify_key_check;
+    use appcore::wire::KeyTestError as K;
+    let key = SecretString::new("sk-deepseek-key");
+    let t = ProviderKeyTester::with_transport(Arc::new(Fixed(400, r#"{"error":{"message":"Model Not Exist","type":"invalid_request_error"}}"#)));
+    assert_eq!(classify_key_check(&t.test_detailed(ProviderId::DeepSeek, &key)).error, Some(K::ModelUnavailable));
+    // Any other 400 stays "other".
+    let t = ProviderKeyTester::with_transport(Arc::new(Fixed(400, r#"{"error":{"message":"max_tokens is invalid"}}"#)));
+    assert_eq!(classify_key_check(&t.test_detailed(ProviderId::DeepSeek, &key)).error, Some(K::Other));
+}
+
+#[test]
 fn default_anthropic_model_is_not_a_retired_id() {
     // Retired on the Claude API (30/11/2026): HTTP 404 for every request.
     for retired in ["claude-sonnet-4-5", "claude-sonnet-4-0", "claude-3-5-sonnet-latest", "claude-3-7-sonnet-latest"] {
