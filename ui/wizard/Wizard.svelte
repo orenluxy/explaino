@@ -71,7 +71,7 @@
   const isLast = $derived(v.step === "hotkeys");
 </script>
 
-<div class="wz-shell glass">
+<div class="wz-shell native">
   {#if v.phase === "loading"}
     <p class="se-center" role="status">{t("wz.loading")}</p>
   {:else if v.phase === "failed"}

@@ -203,7 +203,7 @@
   };
 </script>
 
-<div class="se-shell glass">
+<div class="se-shell native">
   {#if phase === "loading"}
     <p class="se-center" role="status">{strings.loading}</p>
   {:else if phase === "failed"}
@@ -211,7 +211,7 @@
   {:else}
     <header class="se-top">
       <h1>{t("title")}</h1>
-      <div class="se-nav" role="tablist" aria-label={t("nav.label")} tabindex="-1" onkeydown={onNavKey}>
+      <div class="se-nav" role="tablist" aria-orientation="vertical" aria-label={t("nav.label")} tabindex="-1" onkeydown={onNavKey}>
         {#each SECTIONS as id (id)}
           <button type="button" role="tab" id={`tab-${id}`} class="se-nav-link" aria-controls={`page-${id}`}
                   aria-selected={activeNav === id} tabindex={activeNav === id ? 0 : -1}

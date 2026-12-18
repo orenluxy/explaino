@@ -1,5 +1,5 @@
 <script lang="ts">
-  // Mini menu: one glass card with the quick actions. Keyboard, focus and close rules are in keyboard.ts.
+  // Mini menu: a flat list of the quick actions. Keyboard, focus and close rules are in keyboard.ts.
   import { onMount, tick } from "svelte";
   import { MENU_ACTIONS, type MenuAction, type MenuIpc } from "./ipc";
   import { keyIntent } from "./keyboard";
@@ -80,9 +80,9 @@
   });
 </script>
 
-<main class="glass" data-mock={mock ? "1" : "0"} data-chosen={chosen}>
+<main class="menu native" data-mock={mock ? "1" : "0"} data-chosen={chosen}>
   <div
-    class="menu-list glass-card"
+    class="menu-list"
     role="menu"
     tabindex="-1"
     aria-label={labels.aria}
@@ -93,7 +93,7 @@
       <div role="none">
         <button
           bind:this={buttons[index]}
-          class="glass-button"
+          class="menu-item"
           type="button"
           role="menuitem"
           tabindex={index === focused ? 0 : -1}

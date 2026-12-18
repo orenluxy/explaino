@@ -16,8 +16,8 @@
 
 <section id="sec-aboutme" class="se-section" aria-labelledby="h-aboutme">
   <h2 id="h-aboutme">{t("am.title")}</h2>
+  <p class="se-hint text-muted" data-testid="about-hint">{t("am.hint")}</p>
   <label class="se-label" for="about-me">{t("am.label")}</label>
-  <p class="se-hint text-muted">{t("am.hint")}</p>
     <textarea id="about-me" class="glass-input se-textarea" rows="5" dir="auto" {oninput}
             bind:value={draft.about_me} aria-invalid={over > 0 ? "true" : "false"} aria-describedby="about-me-count"></textarea>
   <p id="about-me-count" class="se-hint" class:se-msg--error={over > 0} class:text-muted={over <= 0}>

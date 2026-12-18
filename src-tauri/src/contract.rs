@@ -40,7 +40,7 @@ pub const WIZARD: &str = "wizard";
 
 /// Logical size of the mini menu; the same numbers as the `menu` window in `tauri.conf.json`
 /// (a test below reads the config and compares).
-pub const MENU_SIZE: (u32, u32) = (220, 160);
+pub const MENU_SIZE: (u32, u32) = (240, 176);
 /// Logical size of the answer popup (`popup` window in `tauri.conf.json`).
 pub const POPUP_SIZE: (u32, u32) = (420, 260);
 

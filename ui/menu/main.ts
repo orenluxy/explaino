@@ -2,6 +2,8 @@
 import { mount } from "svelte";
 import { isMockRequested } from "../mock/backend";
 import { pickLang } from "../shared/boot";
+import "../theme/native.css";
+import "./menu.css";
 import Menu from "./Menu.svelte";
 import { createMenuIpc } from "./ipc";
 import { registerMenuMock } from "./mock";

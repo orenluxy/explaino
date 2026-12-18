@@ -1,0 +1,45 @@
+/* Plain "Windows app" look for the settings window, the wizard and the mini menu.
+   Loaded after theme.css. Colours and spacing still come from the theme tokens; this file only turns the glass
+   surfaces flat and sets desktop-size type (body 14px, page title 20px, section title 15px) and modest controls.
+   Logical properties only. No inline styles (CSP). */
+.native {
+  font-size: 14px;
+  line-height: 1.4;
+  color: var(--color-text);
+  background-color: var(--color-surface);
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+.native::before, .native::after { display: none; }
+
+.native h1, .native h2, .native h3 { font-weight: 600; line-height: 1.25; }
+.native h2 { font-size: 20px; }
+.native h3, .native .se-field legend, .native .se-label { font-size: 14px; }
+.native .se-hint, .native .se-msg, .native .se-bar-text, .native .chip { font-size: 12px; }
+
+.native .glass-button {
+  min-block-size: 30px;
+  padding-block: 4px;
+  padding-inline: 16px;
+  font-weight: 400;
+  border-radius: 4px;
+  box-shadow: none;
+}
+.native .glass-button--primary { font-weight: 600; }
+.native .glass-input {
+  min-block-size: 30px;
+  padding-block: 4px;
+  padding-inline: 8px;
+  border-radius: 4px;
+  box-shadow: none;
+}
+.native select.glass-input { padding-inline: 6px; }
+.native .glass-card {
+  padding: var(--space-3);
+  border-radius: 6px;
+  box-shadow: none;
+}
+.native .strip { border-radius: 4px; font-size: 13px; }

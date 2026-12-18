@@ -4,6 +4,7 @@ import { mount } from "svelte";
 import App from "./App.svelte";
 import { api } from "./ipc";
 import { pickLang } from "../shared/boot";
+import "../theme/native.css";
 import "./settings.css";
 import he from "./strings.he.json";
 import en from "./strings.en.json";

@@ -1,0 +1,32 @@
+/* Mini menu: a flat Windows-style popup list. Rows are 32px, text 14px; the window size in tauri.conf.json
+   (and MENU_SIZE in src-tauri/src/contract.rs) is 5 rows + padding. Tokens from ui/theme/theme.css only. */
+html, body { block-size: 100%; overflow: hidden; }
+.menu {
+  box-sizing: border-box;
+  block-size: 100vh;
+  padding: var(--space-1);
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  font-size: 14px;
+  line-height: 1.4;
+}
+.menu-list { display: grid; align-content: start; gap: 0; }
+.menu-item {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  inline-size: 100%;
+  block-size: 32px;
+  padding-inline: var(--space-3);
+  font: inherit;
+  color: var(--color-text);
+  text-align: start;
+  background-color: transparent;
+  border: 0;
+  border-radius: 4px;
+  cursor: pointer;
+}
+.menu-item:hover, .menu-item:focus-visible { background-color: var(--color-surface); }
+.menu-item:focus-visible { outline: var(--focus-ring) solid var(--color-accent); outline-offset: -2px; }
+.menu-number { min-inline-size: 1.2em; color: var(--color-text-muted); font-size: 12px; text-align: center; }

@@ -6,6 +6,7 @@ import { api } from "./ipc";
 import { pickLang } from "../shared/boot";
 import settingsHe from "../settings/strings.he.json";
 import settingsEn from "../settings/strings.en.json";
+import "../theme/native.css";
 import "../settings/settings.css";
 import "./wizard.css";
 import he from "./strings.he.json";

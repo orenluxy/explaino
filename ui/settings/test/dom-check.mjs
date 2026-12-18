@@ -81,8 +81,15 @@ try {
     check(`${lang}: <html dir> = ${lang === "he" ? "rtl" : "ltr"}`, dir === (lang === "he" ? "rtl" : "ltr") && htmlLang === lang, `dir=${dir} lang=${htmlLang}`);
     const cs = await ev(`getComputedStyle(document.querySelector('.se-shell')).direction`);
     check(`${lang}: computed direction follows`, cs === dir, cs);
-    const navFirst = await ev(`(()=>{const l=document.querySelectorAll('.se-nav-link'),a=l[0].getBoundingClientRect(),b=l[1].getBoundingClientRect();return a.left<b.left?'first-left':'first-right'})()`);
-    check(`${lang}: first nav item is on the ${lang === "he" ? "right" : "left"} of the second`, navFirst === (lang === "he" ? "first-right" : "first-left"), navFirst);
+    // Windows-Settings style: a vertical list at the inline start, first item on top, all items one column.
+    const nav = JSON.parse(await ev(`(()=>{const l=[...document.querySelectorAll('.se-nav-link')].map(e=>e.getBoundingClientRect()),page=document.querySelector('.se-scroll').getBoundingClientRect();return JSON.stringify({vertical:l.every((r,i)=>i===0||(r.top>l[i-1].top&&Math.abs(r.left-l[0].left)<1)),navEndsBeforePage:${lang === "he"} ? l[0].left>page.right-1 : l[0].right<page.left+1,count:l.length})})()`));
+    check(`${lang}: nav is a vertical list of 8 on the ${lang === "he" ? "right" : "left"}, beside the page`, nav.vertical && nav.navEndsBeforePage && nav.count === 8, JSON.stringify(nav));
+    // natural desktop type and flat surfaces (no glass "app" look)
+    const ty = JSON.parse(await ev(`(()=>{const f=(q)=>parseFloat(getComputedStyle(document.querySelector(q)).fontSize);const sh=getComputedStyle(document.querySelector('.se-shell'));return JSON.stringify({body:f('.se-page:not([hidden]) .se-hint'),h2:f('.se-page:not([hidden]) h2'),btn:f('[data-testid=save]'),bodyRoot:f('body'),blur:sh.backdropFilter,radius:sh.borderRadius,shadow:sh.boxShadow})})()`));
+    check(`${lang}: body text 13-15px (hint line is 12px, so read the root), page title ~20px, buttons 13-15px`, ty.bodyRoot >= 13 && ty.bodyRoot <= 15 && ty.h2 >= 19 && ty.h2 <= 21 && ty.btn >= 13 && ty.btn <= 15, JSON.stringify(ty));
+    check(`${lang}: window surface is flat (no blur, no radius, no shadow)`, (ty.blur === "none" || ty.blur === "") && ty.radius === "0px" && ty.shadow === "none", JSON.stringify(ty));
+    const fit = JSON.parse(await ev(`(()=>{const b=document.querySelector('.se-bar').getBoundingClientRect();return JSON.stringify({barBottom:Math.round(b.bottom),vh:innerHeight,docScroll:document.documentElement.scrollHeight>innerHeight})})()`));
+    check(`${lang}: footer stays at the bottom edge and the window itself does not scroll`, Math.abs(fit.barBottom - fit.vh) <= 1 && !fit.docScroll, JSON.stringify(fit));
     const keycapsDir = await ev(`getComputedStyle(document.querySelector('[data-testid=hk-main-value]')).direction`);
     check(`${lang}: hotkey caps stay LTR`, keycapsDir === "ltr", keycapsDir);
 
@@ -184,6 +191,12 @@ try {
   const am = await ev(`JSON.stringify({len:document.querySelector('#about-me').value.length,msg:document.querySelector('[data-testid=about-cut]')?.textContent??''})`);
   const amj = JSON.parse(am);
   check("about-me: paste past 20000 is cut and a message says so", amj.len === 20000 && amj.msg.includes("20000"), am.slice(0, 120));
+
+  // about-me: one hint line sits right under the section title (it IS sent in the system prompt: crates/prompt)
+  await open(`mock=1&lang=en`);
+  await click("#tab-sec-aboutme");
+  const hint = JSON.parse(await ev(`(()=>{const h=document.querySelector('#h-aboutme').getBoundingClientRect(),p=document.querySelector('[data-testid=about-hint]');const r=p.getBoundingClientRect();return JSON.stringify({text:p.textContent.trim(),gap:Math.round(r.top-h.bottom)})})()`));
+  check("about-me: hint under the title says it is added to every request", hint.text.startsWith("Added to every") && hint.gap >= 0 && hint.gap < 24, JSON.stringify(hint));
 
   // PLAN 6 / S3 ratings and the D14 warning text
   await open(`mock=1&lang=en`);

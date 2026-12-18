@@ -151,7 +151,7 @@
   "pv.signout": "Sign out",
   "am.title": "About me",
   "am.label": "A few words about you",
-  "am.hint": "Optional. It is sent with every question so explanations fit you. Do not write passwords or keys here.",
+  "am.hint": "Added to every explanation request so answers fit you. Do not write passwords or keys here.",
   "am.counter": "{n} of {max} characters",
   "am.over": "Too long. Remove {n} characters.",
   "pr.title": "Privacy",
