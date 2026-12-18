@@ -28,6 +28,7 @@ use crate::lifecycle::{
     acquire_with_retry, close_action, data_dir_from, launch, single_instance_name, CloseAction, LaunchPorts, Lifecycle,
     INSTANCE_STEP, INSTANCE_WAIT,
 };
+use crate::probe::{self, V};
 use crate::updater::{self, Hook, StartAction};
 use crate::{commands, os};
 
@@ -50,6 +51,7 @@ impl LaunchPorts for Ports {
     fn acquire_instance(&mut self) -> bool {
         let name = single_instance_name(&self.identifier);
         self.instance = acquire_with_retry(|| os::primary_instance(&name), std::thread::sleep, INSTANCE_WAIT, INSTANCE_STEP);
+        probe::emit("instance", &[("primary", V::B(self.instance.is_some()))]);
         self.instance.is_some()
     }
 
@@ -85,6 +87,7 @@ impl LaunchPorts for Ports {
                 // The app lives in the tray: closing a window hides it. The windows are reused.
                 if let WindowEvent::CloseRequested { api, .. } = event {
                     api.prevent_close();
+                    probe::emit("close_requested", &[("label", V::S(window.label()))]);
                     // Alt+F4 on the popup must end the session like `popup_close` does (appcore decides what that means).
                     if close_action(window.label()) == CloseAction::ClosePopupSessionThenHide {
                         if let Some(core) = window.try_state::<Arc<App>>() {
@@ -112,6 +115,7 @@ impl LaunchPorts for Ports {
         // `build` fails only when the app cannot start at all (a bad config, no WebView2). The panic is
         // deliberate and is the one allowed `expect`: it is a crash AFTER `on_start` counted this launch.
         self.app = Some(builder.build(context).expect("error while building the application"));
+        probe::emit("app_built", &[]);
     }
 
     fn run_app(&mut self) {
@@ -120,13 +124,17 @@ impl LaunchPorts for Ports {
         app.run(move |_handle, event| match event {
             RunEvent::ExitRequested { api, code, .. } => {
                 // All windows closed without a request to quit: the tray keeps the app alive.
+                probe::emit("exit_requested", &[("quit", V::B(code.is_some()))]);
                 if code.is_none() {
                     api.prevent_exit();
                 }
             }
             RunEvent::Exit => {
+                // Probe: what the exit rule saw, then what the mark answered (a bool, or an error).
+                probe::emit("exit", &[("clean_allowed", V::B(life.clean_exit_allowed()))]);
                 if let Some(h) = &hook {
-                    let _ = h.mark_clean_exit(&life);
+                    let marked = h.mark_clean_exit(&life);
+                    probe::emit("clean_exit_marked", &[("ok", V::B(marked.is_ok())), ("did", V::B(matches!(marked, Ok(true))))]);
                 }
             }
             _ => {}
@@ -135,9 +143,12 @@ impl LaunchPorts for Ports {
 }
 
 pub fn run() {
+    // Test probe: reads its environment variable once, here, before anything else happens.
+    probe::init();
     let context = tauri::generate_context!();
     let identifier = context.config().identifier.clone();
     let version = context.package_info().version.to_string();
+    probe::emit("launch", &[("version", V::S(&version)), ("pid", V::N(u64::from(std::process::id())))]);
     let data_dir = std::env::var_os("LOCALAPPDATA").map(|l| data_dir_from(&l, &identifier));
     let mut ports = Ports {
         context: Some(context),
@@ -189,5 +200,6 @@ fn setup(app: &mut tauri::App, life: Arc<Lifecycle>, hook: Option<Arc<Hook>>, da
     if let Some(h) = hook {
         updater::spawn_background(h, life)?;
     }
+    probe::emit("setup_done", &[]);
     Ok(())
 }

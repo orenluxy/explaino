@@ -248,8 +248,10 @@ async fn selftest_copy(host: State<'_, Arc<Host>>, text: String) -> Res<()> {
 /// A page calls this once after it mounted. It is the only writer of "the UI rendered" (an error page
 /// never mounts, so it never calls it); `Finished` of a page load is NOT used (wry fires it on failures too).
 #[tauri::command(rename_all = "snake_case")]
-async fn ui_ready(life: State<'_, Arc<crate::lifecycle::Lifecycle>>) -> Res<()> {
+async fn ui_ready(window: tauri::WebviewWindow, life: State<'_, Arc<crate::lifecycle::Lifecycle>>) -> Res<()> {
     life.mark_ui_ready();
+    // Test probe (off unless the launch environment turned it on): which page said so. The label is the window's, not the page's.
+    crate::probe::emit("ui_ready", &[("label", crate::probe::V::S(window.label()))]);
     Ok(())
 }
 
