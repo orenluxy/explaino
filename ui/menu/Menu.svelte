@@ -77,7 +77,8 @@
       if (gone) off();
       else unlisten = off;
     });
-    void focusItem(0);
+    // The window is hidden until an open event, which focuses the first item. Only the browser mock has no event.
+    if (mock) void focusItem(0);
     return () => {
       gone = true;
       window.removeEventListener("focus", onWindowFocus);

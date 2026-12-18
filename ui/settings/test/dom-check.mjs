@@ -176,6 +176,12 @@ try {
   const kept2 = await ev(`JSON.stringify({about:document.querySelector('#about-me').value,hk:document.querySelector('[data-testid=hk-main-value]').textContent})`);
   check("show again with unsaved edits: the draft is kept, nothing is overwritten", kept2.includes("typed, unsaved") && kept2.includes("K") && !kept2.includes("J"), kept2);
 
+  // nothing set up yet: the default provider card is the OpenRouter sign-in
+  await open(`mock=1&lang=en&scenario=nokeys`);
+  await click("#tab-sec-providers");
+  const defCard = await ev(`JSON.stringify([...document.querySelectorAll('.se-provider')].filter(e=>e.offsetParent!==null).map(c=>c.dataset.provider))`);
+  check("nothing configured: the default provider card is OpenRouter sign-in", defCard === '["openrouter"]', defCard);
+
   // hiding the window drops a key that was typed but not saved
   await open(`mock=1&lang=en`);
   await click("#tab-sec-providers");

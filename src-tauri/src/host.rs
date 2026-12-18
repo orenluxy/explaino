@@ -268,7 +268,7 @@ impl Host {
     /// Open the first-run wizard (centred, focused). Called from `run.rs` when the page was ready first.
     pub fn show_wizard(&self) {
         probe::emit("wizard_shown", &[]);
-        self.show_window(contract::WIZARD, true);
+        self.on_ui(open_wizard_now);
     }
 
     fn show_window(&self, label: &'static str, center: bool) {
@@ -483,13 +483,16 @@ impl HostActions for Host {
 pub fn show_wizard_window(window: &tauri::WebviewWindow) {
     probe::emit("wizard_shown", &[]);
     let app = window.app_handle().clone();
-    let _ = window.app_handle().run_on_main_thread(move || {
-        let Some(w) = app.get_webview_window(contract::WIZARD) else { return };
-        let _ = w.center();
-        let _ = w.unminimize();
-        let _ = w.show();
-        let _ = w.set_focus();
-    });
+    let _ = window.app_handle().run_on_main_thread(move || open_wizard_now(&app));
+}
+
+/// The one place that opens the wizard: centred, un-minimised, focused. Runs on the UI thread.
+fn open_wizard_now(app: &AppHandle) {
+    let Some(w) = app.get_webview_window(contract::WIZARD) else { return };
+    let _ = w.center();
+    let _ = w.unminimize();
+    let _ = w.show();
+    let _ = w.set_focus();
 }
 
 /// `popup://*` and `preview_show` leave appcore as JSON text; they go to the named window.

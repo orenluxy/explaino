@@ -1,13 +1,14 @@
 <script lang="ts">
   import { onMount } from "svelte";
-  import { applyAppearance, applyDir, applyGlass } from "../theme/theme";
+  import { applyAppearance, applyDir } from "../theme/theme";
   import { api } from "./ipc";
   import { droppedProviders, fieldKey } from "./errors";
   import { makeT, type Strings } from "./i18n";
+  import { createHotkeyWatch } from "./hotkey-watch";
   import { loadScreen, mayReloadOnShow, type Part } from "./load-logic";
   import { SECTIONS, keyTarget, sectionForReason, rememberSection, rememberedSection, type SectionId } from "./nav-logic";
   import {
-    beginDelete, beginSave, blockingReasons, canRevert, canSave, describeSaveError, emptySlot, endDelete, endSave, guardedHotkeyCheck,
+    beginDelete, beginSave, blockingReasons, canRevert, canSave, describeSaveError, emptySlot, endDelete, endSave,
     initialOps, reconcileAfterSave, runSave, type Slots,
   } from "./save-logic";
   import AboutMeSection from "./sections/AboutMeSection.svelte";
@@ -64,39 +65,23 @@
   });
   $effect(() => {
     if (phase !== "ready") return;
-    applyAppearance(draft.appearance);
-    applyGlass(draft.glass);
+    applyAppearance(draft.appearance); // native window: flat, no glass (the glass choice is for the popup and preview)
   });
 
   // ---- hotkey conflict reports from the backend (debounced, stale answers dropped)
   let slots = $state<Slots>({ main: emptySlot(), region: emptySlot() });
-  const seq: Record<HotkeySlot, number> = { main: 0, region: 0 };
-  function runCheck(slot: HotkeySlot, value: string, other: string | null, delay: number) {
-    const id = ++seq[slot];
-    slots[slot] = { value, report: null, checking: true, failed: false };
-    const timer = setTimeout(() => {
-      guardedHotkeyCheck(api.hotkeyCheck)(slot, value, other).then(
-        (r) => { if (id === seq[slot]) slots[slot] = { value, report: r, checking: false, failed: false }; },
-        () => { if (id === seq[slot]) slots[slot] = { value, report: null, checking: false, failed: true }; },
-      );
-    }, delay);
-    return () => clearTimeout(timer);
-  }
-  function watchSlot(slot: HotkeySlot, value: string | null, other: string | null) {
-    if (!value) { seq[slot]++; slots[slot] = emptySlot(); return; }
-    return runCheck(slot, value, other, 250);
-  }
+  const hk = createHotkeyWatch(api.hotkeyCheck, (slot, s) => { slots[slot] = s; });
   $effect(() => {
     if (phase !== "ready") return;
-    return watchSlot("main", draft.hotkey, draft.region_hotkey);
+    return hk.watch("main", draft.hotkey, draft.region_hotkey);
   });
   $effect(() => {
     if (phase !== "ready") return;
-    return watchSlot("region", draft.region_hotkey, draft.hotkey);
+    return hk.watch("region", draft.region_hotkey, draft.hotkey);
   });
   function retrySlot(slot: HotkeySlot) {
     const v = slot === "main" ? draft.hotkey : draft.region_hotkey;
-    if (v) runCheck(slot, v, slot === "main" ? draft.region_hotkey : draft.hotkey, 0);
+    if (v) hk.run(slot, v, slot === "main" ? draft.region_hotkey : draft.hotkey, 0);
   }
 
   const reasons = $derived(phase === "ready" ? blockingReasons($state.snapshot(draft) as Settings, $state.snapshot(slots) as Slots, true) : ["not_ready"]);

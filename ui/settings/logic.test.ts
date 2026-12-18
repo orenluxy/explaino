@@ -482,7 +482,9 @@ describe("third review: pins (item 4)", () => {
   });
   it("App wires the guarded check (source pin)", () => {
     const app = readFileSync(join(__dirname, "App.svelte"), "utf8");
-    expect(app).toMatch(/guardedHotkeyCheck\(api\.hotkeyCheck\)/);
+    // The guarded check now lives in the shared watcher (settings screen and wizard), which App builds on the real api.
+    expect(app).toMatch(/createHotkeyWatch\(api\.hotkeyCheck/);
+    expect(readFileSync(join(__dirname, "hotkey-watch.ts"), "utf8")).toMatch(/guardedHotkeyCheck\(check\)/);
     expect(app).toMatch(/describeSaveError/);
     expect(app).toMatch(/beginSave\(/);
     expect(app).toMatch(/beginDelete|onBeginDelete/);

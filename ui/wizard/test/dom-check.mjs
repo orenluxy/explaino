@@ -81,6 +81,9 @@ try {
     check(`${lang}: Next is disabled with nothing connected`, await ev(`document.querySelector('[data-testid=wz-next]').disabled`));
     check(`${lang}: the big sign-in button is visible`, await vis("[data-testid=wz-signin]"));
     check(`${lang}: the key form is hidden until asked for`, !(await vis("#wz-pick")));
+    // default route = OpenRouter sign-in: the primary big button comes first, the smaller "I have a key" below it
+    const route = JSON.parse(await ev(`(()=>{const s=document.querySelector('[data-testid=wz-signin]'),k=document.querySelector('[data-testid=wz-havekey]');const a=s.getBoundingClientRect(),b=k.getBoundingClientRect();return JSON.stringify({primary:s.classList.contains('glass-button--primary'),keyPrimary:k.classList.contains('glass-button--primary'),signinFirst:a.top<b.top,bigger:a.height>=b.height})})()`));
+    check(`${lang}: default route is the primary sign-in button, with "I have a key" below and not primary`, route.primary && !route.keyPrimary && route.signinFirst && route.bigger, JSON.stringify(route));
     await click("[data-testid=wz-havekey]");
     check(`${lang}: "I have a key" shows the provider list and exactly one card`, (await vis("#wz-pick")) &&
       (await ev(`[...document.querySelectorAll('.se-provider')].filter(e=>e.offsetParent!==null).length`)) === 1);

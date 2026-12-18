@@ -26,7 +26,7 @@ type Core<'a> = State<'a, Arc<CoreSlot<Arc<App>>>>;
 type Res<T> = Result<T, IpcError>;
 
 /// How long a command called before `setup` ended waits for the core. `setup` takes well under a second.
-const CORE_WAIT: std::time::Duration = std::time::Duration::from_secs(20);
+const CORE_WAIT: std::time::Duration = std::time::Duration::from_secs(5);
 
 /// Run `f` on the blocking pool, after the core exists. A panic inside `f` becomes the typed `internal`
 /// error; a core that never came is `not_ready` (the page's retry then works).

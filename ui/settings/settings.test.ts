@@ -296,10 +296,13 @@ describe("settings pages (one section at a time)", () => {
     expect(sectionForReason("not_ready")).toBeNull();
   });
   it("provider list is one dropdown with one card, configured marked, OpenRouter shortcut kept", () => {
-    expect(providers).toContain("<select");
-    expect((providers.match(/<ProviderCard/g) ?? []).length).toBe(1);
-    expect(providers).toContain("pv.opt.configured");
+    // The dropdown and the cards are the shared ProviderPicker (settings and wizard); the section only places it.
+    const picker = readFileSync(join(dir, "ProviderPicker.svelte"), "utf8");
+    expect(providers).toContain("<ProviderPicker");
+    expect(picker).toContain("<select");
+    expect((picker.match(/<ProviderCard/g) ?? []).length).toBe(1);
+    expect(picker).toContain("pv.opt.configured");
     expect(providers).toContain("pv-quick-openrouter");
-    expect(providers).toContain('<option value="openrouter">');
+    expect(picker).toContain('<option value="openrouter">');
   });
 });

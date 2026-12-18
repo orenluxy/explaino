@@ -1,10 +1,11 @@
 <script lang="ts">
   import { onMount } from "svelte";
-  import { applyAppearance, applyDir, applyGlass } from "../theme/theme";
+  import { applyAppearance, applyDir } from "../theme/theme";
   import HotkeyPicker from "../settings/HotkeyPicker.svelte";
-  import ProviderCard from "../settings/ProviderCard.svelte";
+  import ProviderPicker from "../settings/ProviderPicker.svelte";
   import { makeT, type Strings } from "../settings/i18n";
-  import { guardedHotkeyCheck, emptySlot, type Slots } from "../settings/save-logic";
+  import { createHotkeyWatch } from "../settings/hotkey-watch";
+  import { emptySlot, type Slots } from "../settings/save-logic";
   import { sameHotkey } from "../settings/hotkey";
   import type { HotkeySlot, ProviderId, ProviderStatus } from "../settings/types";
   import { canFinishOf, canNextOf, createWizard, isConfigured, STEPS, type WizardState } from "./controller";
@@ -28,7 +29,6 @@
   $effect(() => {
     if (!v.settings) return;
     applyAppearance(v.settings.appearance);
-    applyGlass(v.settings.glass);
   });
   onMount(() => { void ctl.load(); });
 
@@ -37,34 +37,18 @@
   const direct: ProviderId[] = ["anthropic", "openai", "google", "deepseek"];
   // svelte-ignore state_referenced_locally
   let picked = $state<ProviderId>("anthropic");
-  const find = (id: ProviderId): ProviderStatus => v.statuses.find((s) => s.provider === id) ?? { provider: id, has_key: false, signed_in: false };
-  const optionText = (id: ProviderId) => (isConfigured(find(id)) ? `${t(`pv.name.${id}`)} (${t("pv.opt.configured")})` : t(`pv.name.${id}`));
+  const statuses = $derived(v.statuses);
   const connected = $derived(v.statuses.filter(isConfigured).map((s) => s.provider));
 
-  // ---- hotkey checks (same debounce and stale-answer rule as the settings screen)
+  // ---- hotkey checks (the same debounce and stale-answer rule as the settings screen)
   let slots = $state<Slots>({ main: emptySlot(), region: emptySlot() });
-  const seq: Record<HotkeySlot, number> = { main: 0, region: 0 };
-  function runCheck(slot: HotkeySlot, value: string, other: string | null, delay: number) {
-    const id = ++seq[slot];
-    slots[slot] = { value, report: null, checking: true, failed: false };
-    const timer = setTimeout(() => {
-      guardedHotkeyCheck(api.hotkeyCheck)(slot, value, other).then(
-        (r) => { if (id === seq[slot]) slots[slot] = { value, report: r, checking: false, failed: false }; },
-        () => { if (id === seq[slot]) slots[slot] = { value, report: null, checking: false, failed: true }; },
-      );
-    }, delay);
-    return () => clearTimeout(timer);
-  }
-  function watch(slot: HotkeySlot, value: string | null, other: string | null) {
-    if (!value) { seq[slot]++; slots[slot] = emptySlot(); return; }
-    return runCheck(slot, value, other, 250);
-  }
-  $effect(() => { if (v.phase === "ready") return watch("main", v.hotkey || null, v.region); });
-  $effect(() => { if (v.phase === "ready") return watch("region", v.region, v.hotkey || null); });
+  const hk = createHotkeyWatch(api.hotkeyCheck, (slot, s) => { slots[slot] = s; });
+  $effect(() => { if (v.phase === "ready") return hk.watch("main", v.hotkey || null, v.region); });
+  $effect(() => { if (v.phase === "ready") return hk.watch("region", v.region, v.hotkey || null); });
   const same = $derived(sameHotkey(v.hotkey, v.region));
   const retry = (slot: HotkeySlot) => {
     const val = slot === "main" ? v.hotkey : v.region;
-    if (val) runCheck(slot, val, slot === "main" ? v.region : v.hotkey, 0);
+    if (val) hk.run(slot, val, slot === "main" ? v.region : v.hotkey, 0);
   };
 
   const stepIndex = $derived(STEPS.indexOf(v.step));
@@ -117,16 +101,8 @@
         </button>
         <!-- Every card stays mounted and only the chosen one is shown, so a key typed but not saved survives switching. -->
         <div class="wz-key" hidden={!showKey}>
-          <label class="se-label" for="wz-pick">{t("wz.connect.pick")}</label>
-          <select id="wz-pick" class="glass-input se-select se-pick" data-testid="wz-pick" bind:value={picked}>
-            {#each direct as id (id)}<option value={id}>{optionText(id)}</option>{/each}
-          </select>
-          {#each direct as id (id)}
-            <div class="se-card-slot" hidden={id !== picked}>
-              <ProviderCard provider={id} status={find(id)} confirmOn={v.settings?.confirm_low_privacy ?? true} active={v.preferred === id}
-                reenter={false} {t} {api} onUse={() => ctl.prefer(id)} onChanged={() => void ctl.refresh(id)} />
-            </div>
-          {/each}
+          <ProviderPicker bind:picked {direct} {statuses} selectId="wz-pick" testId="wz-pick" confirmOn={v.settings?.confirm_low_privacy ?? true}
+            activeId={v.preferred} {t} {api} onUse={(id) => ctl.prefer(id)} onChanged={(id) => void ctl.refresh(id)} />
         </div>
         {#if !connected.length}<p class="se-hint text-muted">{t("wz.connect.need")}</p>{/if}
       {:else}
