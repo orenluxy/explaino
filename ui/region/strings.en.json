@@ -1,3 +1,4 @@
 {
-  "title": "Select region"
+  "title": "Select region",
+  "hint": "Drag to mark an area. Release to explain it. Esc or right click cancels."
 }

@@ -41,6 +41,7 @@ serde = { workspace = true }
 # Same pinned version as shell/capture/secrets, so no second copy is built; only features differ.
 windows = { version = "=0.62.2", features = [
     "Win32_Foundation",
+    "Win32_Graphics_Dwm",
     "Win32_Security",
     "Win32_System_Com",
     "Win32_System_DataExchange",

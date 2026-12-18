@@ -98,7 +98,7 @@ fn distance_sq(r: &Rect, x: i64, y: i64) -> i64 {
 
 /// Choose the monitor under the cursor by its FULL rectangle (a cursor on the taskbar is still on that monitor);
 /// if none, the nearest by distance to its full rectangle (first on a tie).
-fn pick_monitor(cursor: (i32, i32), monitors: &[MonitorInfo]) -> Option<usize> {
+pub(crate) fn pick_monitor(cursor: (i32, i32), monitors: &[MonitorInfo]) -> Option<usize> {
     let (cx, cy) = (cursor.0 as i64, cursor.1 as i64);
     if let Some(i) = monitors.iter().position(|m| contains(&m.full, cx, cy)) {
         return Some(i);

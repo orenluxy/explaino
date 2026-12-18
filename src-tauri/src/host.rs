@@ -11,15 +11,20 @@
 //!
 //! TODO (product, not invented): a notice when a hotkey is taken by another program or the hotkey
 //! thread died (`hotkeys_died`: the service is restarted, the user is not told); remembered window
-//! positions (`window-state.json` is reserved in `EXTRA_OWNED_FILES`, nothing writes it);
-//! `start_region_marking` (the region overlay, task V6, has no commands yet); the first-run wizard.
+//! positions (`window-state.json` is reserved in `EXTRA_OWNED_FILES`, nothing writes it); the first-run wizard.
+//!
+//! Region overlay (V6): `start_region_marking` covers the monitor under the cursor; `finish_region` (called
+//! only from the `region_done` / `region_cancel` commands, on the blocking pool) is the ONE place that waits
+//! for the UI thread: it must, because the overlay has to be hidden before the screen is read.
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, Weak};
+use std::time::Duration;
 
 use appcore::ports::{EventEmitter, HostActions, HotkeyProbe, PortError, ProbeResult, UrlOpener};
 use appcore::wire::HotkeySlot;
+use appcore::{App, IpcError};
 use contracts::{Settings, UiLanguage};
 use shell::hotkey::{parse_settings, Hotkey, HotkeyConfig, HotkeyService};
 use shell::menu::place_near_cursor;
@@ -30,13 +35,19 @@ use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::TrayIconBuilder;
 use tauri::{AppHandle, Emitter, EventTarget, Manager, PhysicalPosition, PhysicalSize, Wry};
 
-use crate::contract::{self, menu_open_payload, parse_payload, EV_MENU_OPEN, MENU, MENU_SIZE, POPUP, POPUP_SIZE, PREVIEW};
+use crate::contract::{self, menu_open_payload, parse_payload, EV_MENU_OPEN, EV_REGION_OPEN, MENU, MENU_SIZE, POPUP, POPUP_SIZE, PREVIEW, REGION};
 use crate::hotkeys::{is_own_combo, RestartBackoff};
 use crate::lifecycle::Lifecycle;
 use crate::os;
 use crate::probe::{self, Request, V};
 
 const TRAY_ID: &str = "main";
+
+/// How long `finish_region` waits for the UI thread to hide the overlay. Past it, nothing is captured.
+const REGION_HIDE_WAIT: Duration = Duration::from_secs(1);
+/// After the hide: time for the compositor to present a frame without the overlay (transitions are off,
+/// see `attach`; this covers the frame in flight). UNVERIFIED on Windows: the value is a guess of 3 frames at 60 Hz.
+const REGION_HIDE_SETTLE: Duration = Duration::from_millis(50);
 
 /// What the hotkey service and the probe share.
 pub struct HostState {
@@ -117,6 +128,12 @@ impl Host {
         if let Some(w) = self.app.get_webview_window(contract::SETTINGS) {
             if let Ok(h) = w.hwnd() {
                 self.state.owner.store(h.0 as isize, Ordering::SeqCst);
+            }
+        }
+        // No fade on hide: the overlay must be gone from the screen when the capture reads it.
+        if let Some(w) = self.app.get_webview_window(REGION) {
+            if let Ok(h) = w.hwnd() {
+                os::disable_transitions(h.0 as isize);
             }
         }
         let s = self.settings();
@@ -254,6 +271,53 @@ impl Host {
         });
     }
 
+    /// Hide the overlay and WAIT until the UI thread did it. Returns the client area it had (physical pixels),
+    /// or `None` when the window is missing, its geometry could not be read, it is still visible, or the UI
+    /// thread did not answer in `REGION_HIDE_WAIT`. Never call it on the UI thread or an appcore worker.
+    fn hide_region_and_wait(&self) -> Option<shell::region::OverlayGeometry> {
+        let (tx, rx) = std::sync::mpsc::channel();
+        self.on_ui(move |app| {
+            let out = app.get_webview_window(REGION).map(|w| {
+                let geo = match (w.inner_position(), w.inner_size()) {
+                    (Ok(p), Ok(s)) => Some(shell::region::OverlayGeometry { x: p.x, y: p.y, width: s.width, height: s.height }),
+                    _ => None,
+                };
+                let _ = w.hide();
+                (geo, w.is_visible().unwrap_or(true))
+            });
+            let _ = tx.send(out);
+        });
+        match rx.recv_timeout(REGION_HIDE_WAIT) {
+            Ok(Some((geo, false))) => geo,
+            _ => None,
+        }
+    }
+
+    /// End of the region overlay (`region_done` with the rectangle, `region_cancel` with `None`).
+    /// Order: hide and wait, let the compositor drop the overlay, map to physical pixels, then appcore.
+    /// A cancel, a hide that did not happen in time or a rectangle too small all end as `region_selected(None)`.
+    pub fn finish_region(
+        &self,
+        selection: Option<(shell::region::CssRect, shell::region::CssSize)>,
+        app: &App,
+    ) -> Result<(), IpcError> {
+        let geo = self.hide_region_and_wait();
+        let region = match (selection, geo) {
+            (Some((rect, viewport)), Some(g)) => {
+                std::thread::sleep(REGION_HIDE_SETTLE);
+                shell::region::to_physical(&rect, &viewport, &g)
+            }
+            _ => None,
+        };
+        probe::emit("region", &[("selected", V::B(region.is_some())), ("hidden", V::B(geo.is_some()))]);
+        app.region_selected(region);
+        match (selection.is_some(), geo.is_some()) {
+            // The page shows its dim again on this error: the user can draw again or press Escape.
+            (true, false) => Err(IpcError::new("region_not_hidden")),
+            _ => Ok(()),
+        }
+    }
+
     fn hide_window(&self, label: &'static str) {
         self.on_ui(move |app| {
             if let Some(w) = app.get_webview_window(label) {
@@ -303,8 +367,19 @@ impl HostActions for Host {
         self.show_window(contract::SELFTEST, true);
     }
     fn start_region_marking(&self) {
-        // TODO (task V6): the region overlay has no page contract yet (ui/region/main.ts invokes nothing),
-        // so there is nothing to start and no result to hand to `App::region_selected`.
+        self.on_ui(|app| {
+            let Some(w) = app.get_webview_window(REGION) else { return };
+            let cursor = shell::menu::win::cursor_pos().unwrap_or((0, 0));
+            let Some(r) = shell::region::overlay_rect(cursor, &shell::menu::win::monitors()) else { return };
+            // Physical units; position first, then size (a window moved with the old monitor's size is rescaled).
+            // The page reports CSS pixels and `finish_region` reads the real client area, so a rescale cannot shift the result.
+            let _ = w.set_position(PhysicalPosition::new(r.x, r.y));
+            let _ = w.set_size(PhysicalSize::new(r.width, r.height));
+            let _ = app.emit_to(EventTarget::webview(REGION), EV_REGION_OPEN, serde_json::json!({}));
+            let _ = w.show();
+            // Focus: Escape must reach the page.
+            let _ = w.set_focus();
+        });
     }
     fn open_url(&self, url: &str) -> Result<(), PortError> {
         os::open_url(url)

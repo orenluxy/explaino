@@ -21,8 +21,13 @@ use appcore::wire::MenuOpenPayload;
 include!("command_names.rs");
 
 /// The commands that are NOT in `App::invoke`: the self-test screen calls `crates/selftest`
-/// directly (`ui/selftest/ipc.ts`), and `ui_ready` is the page telling the shell it mounted.
-pub const GLUE_COMMANDS: [&str; 3] = ["selftest_run", "selftest_copy", "ui_ready"];
+/// directly (`ui/selftest/ipc.ts`), `ui_ready` is the page telling the shell it mounted, and the two
+/// region commands (`ui/region/ipc.ts`) need the window first (hide it before the capture), then reach
+/// appcore only through its glue entry point `App::region_selected` (`Host::finish_region`).
+pub const GLUE_COMMANDS: [&str; 5] = ["selftest_run", "selftest_copy", "ui_ready", "region_done", "region_cancel"];
+
+/// Emitted to the region window right before it is shown (`ui/region/ipc.ts` EVENT_OPEN).
+pub const EV_REGION_OPEN: &str = "region_open";
 
 /// `App::tick` runs the engine's expiry checks. appcore: "Call from a timer (about every 30 s)".
 pub const TICK_INTERVAL: Duration = Duration::from_secs(30);
@@ -367,7 +372,7 @@ mod tests {
     }
 
     /// Windows with no `ipc.ts` and no app command (static pages).
-    const STATIC_WINDOWS: [&str; 2] = [REGION, WIZARD];
+    const STATIC_WINDOWS: [&str; 1] = [WIZARD];
 
     fn conf() -> serde_json::Value {
         serde_json::from_str(
@@ -702,6 +707,48 @@ mod tests {
         }
         assert!(ui_source("menu").contains(&format!("\"{EV_MENU_OPEN}\"")));
         assert!(ui_source("preview").contains(&format!("\"{EV_PREVIEW_SHOW}\"")));
+        assert!(ui_source("region").contains(&format!("\"{EV_REGION_OPEN}\"")));
+    }
+
+    #[test]
+    fn the_region_overlay_hides_before_appcore_gets_the_region() {
+        // Exactly one caller of `region_selected` in the glue: `Host::finish_region`, and there the hide-and-wait
+        // runs first. A capture that starts while the overlay shows would read the overlay (or black it out).
+        let callers = callers_of("region_selected");
+        assert_eq!(callers.len(), 1, "region_selected callers: {callers:?}");
+        assert_eq!(callers[0].0, "host.rs");
+        let host = product_src("host.rs");
+        let finish = fn_text(&host, "    pub fn finish_region(");
+        let hide = finish.find("self.hide_region_and_wait()").expect("finish_region must hide and wait");
+        let map = finish.find("to_physical(").expect("finish_region must map to physical pixels");
+        let call = finish.find("app.region_selected(").expect("finish_region must call region_selected");
+        assert!(hide < map && map < call, "order must be: hide and wait, map, region_selected");
+        let wait = fn_text(&host, "    fn hide_region_and_wait(");
+        assert!(wait.contains("recv_timeout(REGION_HIDE_WAIT)") && wait.contains(".hide()") && wait.contains("is_visible()"));
+        // The overlay opens on the monitor under the cursor, gets the reset event and takes focus (Escape must reach it).
+        let start = fn_text(&host, "    fn start_region_marking(&self) {");
+        for needle in ["overlay_rect(", "cursor_pos()", "EventTarget::webview(REGION)", "EV_REGION_OPEN", ".show()", ".set_focus()"] {
+            assert!(start.contains(needle), "start_region_marking lacks {needle}");
+        }
+        // Both region commands go through the same function, which checks the calling window.
+        let cmds = product_src("commands.rs");
+        let finish_cmd = fn_text(&cmds, "async fn finish_region(");
+        assert!(finish_cmd.contains("window.label() != crate::contract::REGION"));
+        assert!(finish_cmd.contains("host.finish_region(selection, &core)"));
+        let rust = rust_commands(&cmds);
+        assert!(rust["region_done"].body.contains("finish_region(window, host, core, Some((rect, viewport)))"));
+        assert!(rust["region_cancel"].body.contains("finish_region(window, host, core, None)"));
+    }
+
+    #[test]
+    fn the_region_window_is_a_hidden_frameless_transparent_topmost_tool_window() {
+        let conf = conf();
+        let w = conf["app"]["windows"].as_array().expect("windows").iter().find(|w| w["label"] == REGION).expect("region window");
+        assert_eq!(REGION, shell::region::WINDOW_LABEL);
+        for (k, v) in [("visible", false), ("transparent", true), ("decorations", false), ("alwaysOnTop", true), ("skipTaskbar", true), ("shadow", false)] {
+            assert_eq!(w[k], serde_json::json!(v), "region window key {k}");
+        }
+        assert_eq!(w["url"], "region/index.html");
     }
 
     #[test]

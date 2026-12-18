@@ -8,6 +8,7 @@ use appcore::ports::{PortError, ProbeResult};
 use shell::hotkey::Hotkey;
 use windows::core::{w, PCWSTR};
 use windows::Win32::Foundation::{CloseHandle, GetLastError, GlobalFree, ERROR_ALREADY_EXISTS, HANDLE, HWND};
+use windows::Win32::Graphics::Dwm::{DwmSetWindowAttribute, DWMWA_TRANSITIONS_FORCEDISABLED};
 use windows::Win32::System::Com::{CoInitializeEx, CoUninitialize, COINIT_APARTMENTTHREADED};
 use windows::Win32::System::DataExchange::{CloseClipboard, EmptyClipboard, OpenClipboard, SetClipboardData};
 use windows::Win32::System::Memory::{GlobalAlloc, GlobalLock, GlobalUnlock, GMEM_MOVEABLE};
@@ -119,6 +120,22 @@ pub fn probe_hotkey(hotkey: &Hotkey) -> ProbeResult {
     match joined.map(|h| h.join()) {
         Ok(Ok(r)) => r,
         _ => ProbeResult::Os(0),
+    }
+}
+
+/// Turn off the DWM show/hide animation of a window, so a hidden window leaves the screen at once
+/// (the region overlay is hidden right before a capture). A failure leaves the animation; the host
+/// still waits `REGION_HIDE_SETTLE`.
+pub fn disable_transitions(hwnd: isize) {
+    let on = windows::core::BOOL(1);
+    // SAFETY: passes a pointer to a local BOOL and its size, as the API requires; the handle is one of ours.
+    unsafe {
+        let _ = DwmSetWindowAttribute(
+            HWND(hwnd as *mut core::ffi::c_void),
+            DWMWA_TRANSITIONS_FORCEDISABLED,
+            &on as *const _ as *const core::ffi::c_void,
+            std::mem::size_of::<windows::core::BOOL>() as u32,
+        );
     }
 }
 
