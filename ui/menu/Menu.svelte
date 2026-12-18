@@ -3,7 +3,7 @@
   import { onMount, tick } from "svelte";
   import { MENU_ACTIONS, type MenuAction, type MenuIpc } from "./ipc";
   import { keyIntent } from "./keyboard";
-  import { createMenuGate, type MenuResult } from "./menu-state";
+  import { createFocusGuard, createMenuGate, FOCUS_GRACE_MS, type MenuResult } from "./menu-state";
 
   let {
     labels,
@@ -17,6 +17,7 @@
   // The gate is created once per mount; ipc is a fixed prop for the life of the page.
   // svelte-ignore state_referenced_locally
   const gate = createMenuGate(ipc, (result) => (chosen = result));
+  const guard = createFocusGuard();
 
   async function focusItem(index: number): Promise<void> {
     focused = index;
@@ -46,11 +47,36 @@
     const container = event.currentTarget as HTMLElement;
     const next = event.relatedTarget as Node | null;
     if (next && container.contains(next)) return;
+    if (!guard.shouldDismiss(Date.now())) return;
     void dismiss();
   }
 
-  onMount(() => {
+  // The window is only hidden between uses, never reloaded: every open event starts a fresh round.
+  function onOpened(): void {
+    gate.reset();
+    guard.open(Date.now());
+    // Fallback when the window already has focus and no focus event will come.
+    setTimeout(() => {
+      if (document.hasFocus()) guard.focused();
+    }, FOCUS_GRACE_MS);
     void focusItem(0);
+  }
+
+  onMount(() => {
+    const onWindowFocus = (): void => guard.focused();
+    window.addEventListener("focus", onWindowFocus);
+    let unlisten: (() => void) | undefined;
+    let gone = false;
+    void ipc.onOpen(onOpened).then((off) => {
+      if (gone) off();
+      else unlisten = off;
+    });
+    void focusItem(0);
+    return () => {
+      gone = true;
+      window.removeEventListener("focus", onWindowFocus);
+      unlisten?.();
+    };
   });
 </script>
 

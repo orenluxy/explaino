@@ -46,8 +46,8 @@
         "width": 760,
         "height": 560,
         "visible": false,
-        "transparent": true,
-        "decorations": false,
+        "transparent": false,
+        "decorations": true,
         "shadow": true
       },
       {
@@ -57,8 +57,8 @@
         "width": 640,
         "height": 520,
         "visible": false,
-        "transparent": true,
-        "decorations": false,
+        "transparent": false,
+        "decorations": true,
         "shadow": true
       },
       {
@@ -93,8 +93,8 @@
         "width": 640,
         "height": 520,
         "visible": false,
-        "transparent": true,
-        "decorations": false,
+        "transparent": false,
+        "decorations": true,
         "shadow": true
       }
     ],

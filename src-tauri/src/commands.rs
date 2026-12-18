@@ -195,11 +195,13 @@ async fn popup_close(app: Core<'_>) -> Res<()> {
 
 #[tauri::command(rename_all = "snake_case")]
 async fn menu_choose(app: Core<'_>, action: String) -> Res<()> {
+    crate::probe::emit("menu_choose", &[]);
     call_r(&app, move |a| a.menu_choose(&action)).await
 }
 
 #[tauri::command(rename_all = "snake_case")]
 async fn menu_dismiss(app: Core<'_>) -> Res<()> {
+    crate::probe::emit("menu_dismiss", &[]);
     call(&app, |a| a.menu_dismiss()).await
 }
 

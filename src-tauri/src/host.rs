@@ -104,7 +104,7 @@ impl Host {
 
     /// Called once from `setup` (the UI thread), after the `App` exists.
     pub fn attach(self: &Arc<Self>, events: Arc<dyn ShellEvents>) {
-        let _ = self.events.set(events);
+        let _ = self.events.set(Arc::new(ProbeEvents(events)));
         let _ = self.me.set(Arc::downgrade(self));
         // Re-apply the window flags the shell crate documents (the config sets most of them already).
         for (label, flags) in [(POPUP, PopupFlags::POPUP), (MENU, PopupFlags::MENU)] {
@@ -263,6 +263,23 @@ impl Host {
     }
 }
 
+/// Forwards every shell event unchanged and, when the probe is on, writes one fact for a hotkey press.
+/// Only the kind is written, never the key combination. Owner-PC diagnosis: did the press reach the app?
+struct ProbeEvents(Arc<dyn ShellEvents>);
+
+impl ShellEvents for ProbeEvents {
+    fn on_event(&self, event: ShellEvent) {
+        if let ShellEvent::HotkeyPressed(kind) = &event {
+            let which = match kind {
+                shell::HotkeyKind::Main => "main",
+                _ => "region",
+            };
+            probe::emit("hotkey_pressed", &[("which", V::S(which))]);
+        }
+        self.0.on_event(event);
+    }
+}
+
 fn tray_menu_for(app: &AppHandle, lang: UiLanguage) -> tauri::Result<Menu<Wry>> {
     let menu = Menu::new(app)?;
     for entry in tray_menu(lang) {
@@ -285,9 +302,11 @@ impl HostActions for Host {
         self.hide_window(POPUP);
     }
     fn show_menu(&self) {
+        probe::emit("menu_shown", &[]);
         self.show_near_cursor(MENU, MENU_SIZE, true, true);
     }
     fn hide_menu(&self) {
+        probe::emit("menu_hidden", &[]);
         self.hide_window(MENU);
     }
     fn show_preview(&self) {
@@ -303,6 +322,7 @@ impl HostActions for Host {
         self.show_window(contract::SELFTEST, true);
     }
     fn start_region_marking(&self) {
+        probe::emit("region_requested", &[]);
         // TODO (task V6): the region overlay has no page contract yet (ui/region/main.ts invokes nothing),
         // so there is nothing to start and no result to hand to `App::region_selected`.
     }
