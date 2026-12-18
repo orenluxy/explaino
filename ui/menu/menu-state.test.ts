@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createFocusGuard, createMenuGate } from "./menu-state";
+import { createClickAway, createFocusGuard, createMenuGate, FOCUS_GRACE_MS } from "./menu-state";
 import type { MenuIpc } from "./ipc";
 
 function fakeIpc(fail: boolean[]): { ipc: MenuIpc; calls: string[] } {
@@ -105,5 +105,71 @@ describe("focus guard: the tray menu closing must not dismiss a fresh menu", () 
     g.focused();
     g.open(10_000);
     expect(g.shouldDismiss(10_050)).toBe(false);
+  });
+});
+
+describe("click-away: an early focusout is checked again after the grace period", () => {
+  function rig() {
+    let t = 1000;
+    let focus = true;
+    const timers: { fn: () => void; at: number }[] = [];
+    const dismissed: number[] = [];
+    const guard = createFocusGuard();
+    const away = createClickAway({
+      guard,
+      now: () => t,
+      hasFocus: () => focus,
+      setTimer: (fn, ms) => void timers.push({ fn, at: t + ms }),
+      dismiss: () => void dismissed.push(t),
+    });
+    const advance = (ms: number) => {
+      t += ms;
+      for (const x of timers.splice(0).filter((x) => (x.at <= t ? (x.fn(), false) : true))) timers.push(x);
+    };
+    return { guard, away, dismissed, advance, setFocus: (f: boolean) => (focus = f), now: () => t };
+  }
+
+  it("early focusout, window ends unfocused, no later focusout: dismissed by the timer", () => {
+    const r = rig();
+    r.guard.open(r.now());
+    r.guard.focused();
+    r.advance(50);
+    r.away.focusout(); // inside the grace: ignored for now
+    expect(r.dismissed).toEqual([]);
+    r.setFocus(false);
+    r.advance(FOCUS_GRACE_MS);
+    expect(r.dismissed.length).toBe(1);
+  });
+
+  it("early focusout, focus came back: stays open", () => {
+    const r = rig();
+    r.guard.open(r.now());
+    r.guard.focused();
+    r.advance(50);
+    r.away.focusout();
+    r.setFocus(true);
+    r.advance(FOCUS_GRACE_MS);
+    expect(r.dismissed).toEqual([]);
+  });
+
+  it("a focusout after the grace dismisses at once", () => {
+    const r = rig();
+    r.guard.open(r.now());
+    r.guard.focused();
+    r.advance(FOCUS_GRACE_MS + 10);
+    r.away.focusout();
+    expect(r.dismissed.length).toBe(1);
+  });
+
+  it("a timer from an older open does not dismiss a newer open", () => {
+    const r = rig();
+    r.guard.open(r.now());
+    r.guard.focused();
+    r.advance(50);
+    r.away.focusout();
+    r.guard.open(r.now()); // reopened
+    r.setFocus(false);
+    r.advance(FOCUS_GRACE_MS);
+    expect(r.dismissed).toEqual([]);
   });
 });

@@ -3,7 +3,7 @@
   import { onMount, tick } from "svelte";
   import { MENU_ACTIONS, type MenuAction, type MenuIpc } from "./ipc";
   import { keyIntent } from "./keyboard";
-  import { createFocusGuard, createMenuGate, FOCUS_GRACE_MS, type MenuResult } from "./menu-state";
+  import { createClickAway, createFocusGuard, createMenuGate, FOCUS_GRACE_MS, type MenuResult } from "./menu-state";
 
   let {
     labels,
@@ -18,6 +18,13 @@
   // svelte-ignore state_referenced_locally
   const gate = createMenuGate(ipc, (result) => (chosen = result));
   const guard = createFocusGuard();
+  const clickAway = createClickAway({
+    guard,
+    now: () => Date.now(),
+    hasFocus: () => document.hasFocus(),
+    setTimer: (fn, ms) => setTimeout(fn, ms),
+    dismiss: () => void dismiss(),
+  });
 
   async function focusItem(index: number): Promise<void> {
     focused = index;
@@ -47,8 +54,7 @@
     const container = event.currentTarget as HTMLElement;
     const next = event.relatedTarget as Node | null;
     if (next && container.contains(next)) return;
-    if (!guard.shouldDismiss(Date.now())) return;
-    void dismiss();
+    clickAway.focusout();
   }
 
   // The window is only hidden between uses, never reloaded: every open event starts a fresh round.
