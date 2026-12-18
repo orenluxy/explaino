@@ -371,6 +371,11 @@ impl Router {
         })
     }
 
+    /// Name of the provider the current turn went to, for error texts ("OpenRouter rejected the key").
+    fn error_provider(st: &State) -> Option<String> {
+        st.session.as_ref().and_then(|s| s.snap.provider).map(|p| provider_name(p).to_string())
+    }
+
     pub(crate) fn handle(&self, u: Update) {
         let mut calls: Vec<HostCall> = Vec::new();
         {
@@ -421,7 +426,8 @@ impl Router {
                             }
                         }
                         let done = matches!(event, Event::Done);
-                        self.emit(names::POPUP, names::EV_POPUP_STREAM, &StreamPush { turn_id: request_id.clone(), event, offset });
+                        let provider_name = if matches!(event, Event::Error { .. }) { Self::error_provider(&st) } else { None };
+                        self.emit(names::POPUP, names::EV_POPUP_STREAM, &StreamPush { turn_id: request_id.clone(), event, offset, provider_name });
                         if terminal {
                             Self::mark_terminal(&mut st, &request_id);
                             st.preview = None;
@@ -442,7 +448,7 @@ impl Router {
                         let stage = st.session.as_ref().map(|s| s.stage).unwrap_or(Stage::One);
                         if self.ensure_open(&mut st, &request_id, stage, true, &mut calls) {
                             let ev = Event::Error { error: ProviderError::Other(format!("blocked: {reason}")) };
-                            self.emit(names::POPUP, names::EV_POPUP_STREAM, &StreamPush { turn_id: request_id, event: ev, offset: None });
+                            self.emit(names::POPUP, names::EV_POPUP_STREAM, &StreamPush { turn_id: request_id, event: ev, offset: None, provider_name: None });
                         }
                     }
                 }
@@ -461,7 +467,7 @@ impl Router {
                             let stage = st.session.as_ref().map(|s| s.stage).unwrap_or(Stage::One);
                             self.ensure_open(&mut st, &request_id, stage, true, &mut calls);
                             let ev = Event::Error { error: ProviderError::Cancelled };
-                            self.emit(names::POPUP, names::EV_POPUP_STREAM, &StreamPush { turn_id: request_id, event: ev, offset: None });
+                            self.emit(names::POPUP, names::EV_POPUP_STREAM, &StreamPush { turn_id: request_id, event: ev, offset: None, provider_name: None });
                         }
                     }
                 }
@@ -480,7 +486,7 @@ impl Router {
                             let stage = st.session.as_ref().map(|s| s.stage).unwrap_or(Stage::One);
                             if self.ensure_open(&mut st, &request_id, stage, true, &mut calls) {
                                 let ev = user_error_event(&error, lang);
-                                self.emit(names::POPUP, names::EV_POPUP_STREAM, &StreamPush { turn_id: request_id, event: ev, offset: None });
+                                self.emit(names::POPUP, names::EV_POPUP_STREAM, &StreamPush { turn_id: request_id, event: ev, offset: None, provider_name: Self::error_provider(&st) });
                             }
                         }
                     }

@@ -57,7 +57,7 @@
 // EVENTS (backend -> UI):
 //   popup://context     PopupContext   a new session starts (also resets the screen)
 //   popup://turn        {turn_id, stage}  a new answer turn starts (after context, more, follow-up, retry, switch)
-//   popup://stream      {turn_id, event, offset?}  event = contracts::Event {type:"delta"|"done"|"error"}
+//   popup://stream      {turn_id, event, offset?, provider_name?}  event = contracts::Event {type:"delta"|"done"|"error"}
 //   popup://sent        SentInfo       what was sent for the answer that just finished
 //   popup://appearance  {appearance, glass, no_glass}   theme push
 import { createTauriBackend, isMockRequested, type Backend, type Unlisten } from "../mock/backend";
@@ -82,7 +82,7 @@ export const EV = {
 } as const;
 
 export interface TurnPush { turn_id: TurnId; stage: StageId }
-export interface StreamPush { turn_id: TurnId; event: StreamEvent; offset?: number }
+export interface StreamPush { turn_id: TurnId; event: StreamEvent; offset?: number; provider_name?: string }
 
 export interface AppearancePush {
   appearance?: "light" | "dark" | "system";

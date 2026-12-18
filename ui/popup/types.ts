@@ -83,6 +83,8 @@ export interface ErrorInfo {
   detail?: string;
   retryAfterSecs?: number;
   status?: number;
+  /** Display name of the provider the request went to (from the backend), for the error text. */
+  provider?: string;
 }
 
 /** contracts::Event on the wire (tag "type"). */

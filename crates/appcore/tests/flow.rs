@@ -279,6 +279,8 @@ fn failure_reaches_the_popup_as_a_typed_error() {
     menu_explain(&rig);
     let ev = stream_events(&rig);
     assert_eq!(serde_json::to_value(&ev[0].event).unwrap(), json!({"type": "error", "error": "auth"}));
+    // the error names the provider the request went to (the default settings use Anthropic)
+    assert_eq!(ev[0].provider_name.as_deref(), Some("Claude (Anthropic)"));
     // no key at all: a fixed message in the UI language, never a provider body
     use secrets::SecretStore;
     rig.secrets.delete_all_for_app().unwrap();

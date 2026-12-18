@@ -278,7 +278,7 @@ fn wire_types_round_trip_against_ipc_ts_literals() {
     assert_eq!(f.size, 3);
     let s: StreamPush = serde_json::from_str(r#"{"turn_id":"t1","event":{"type":"delta","text":"שלום"},"offset":0}"#).unwrap();
     assert_eq!(serde_json::to_value(&s).unwrap(), json!({"turn_id":"t1","event":{"type":"delta","text":"שלום"},"offset":0}));
-    let done = StreamPush { turn_id: "t1".into(), event: contracts::Event::Done, offset: None };
+    let done = StreamPush { turn_id: "t1".into(), event: contracts::Event::Done, offset: None, provider_name: None };
     assert_eq!(serde_json::to_value(&done).unwrap(), json!({"turn_id":"t1","event":{"type":"done"}}));
     let m = MenuOpenPayload { cursor_x: 10, cursor_y: -4 };
     assert_eq!(serde_json::to_value(m).unwrap(), json!({"cursorX": 10, "cursorY": -4}));

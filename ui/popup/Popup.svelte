@@ -116,7 +116,7 @@
     unlisten.push(
       await ipc.onContext(applyCtx),
       await ipc.onTurn((p) => enqueue({ type: "turn", stage: p.stage, turn_id: p.turn_id })),
-      await ipc.onStream((p) => enqueue({ type: "stream", turn_id: p.turn_id, event: p.event, offset: p.offset })),
+      await ipc.onStream((p) => enqueue({ type: "stream", turn_id: p.turn_id, event: p.event, offset: p.offset, provider_name: p.provider_name })),
       await ipc.onSent((s) => (sent = s)),
       await ipc.onAppearance((a) => {
         if (a.appearance) applyAppearance(a.appearance);
@@ -387,7 +387,7 @@
       <div class="strip strip--danger err" role="alert" data-testid="error" data-kind={st.error.kind}>
         <div class="err-text">
           <strong>{t(k.title)}</strong>
-          <span>{t(k.body, { n: st.error.retryAfterSecs ?? st.error.status ?? "" })}</span>
+          <span>{t(k.body, { n: st.error.retryAfterSecs ?? st.error.status ?? "", provider: st.error.provider ?? t("err.provider.unknown") })}</span>
           {#if st.error.detail}<span class="text-muted detail" dir="auto">{t("err.detail")}: <bdi>{st.error.detail}</bdi></span>{/if}
         </div>
         <div class="err-actions">

@@ -84,6 +84,13 @@ describe("stage state machine", () => {
     expect(s.error).toEqual({ kind: "server", status: 503 });
     expect(s.turns[0]?.text).toBe("par");
   });
+  it("the provider name from the backend lands on the error, and the texts name it", () => {
+    const s = run([turn(1), { type: "stream", turn_id: 1, event: { type: "error", error: "auth" }, provider_name: "OpenRouter" }], start());
+    expect(s.error).toEqual({ kind: "auth", provider: "OpenRouter" });
+    expect(fill(he["err.auth.body"], { provider: "OpenRouter" })).toContain("OpenRouter דחה");
+    expect(fill(he["err.server.body"], { provider: "OpenRouter", n: 502 })).toMatch(/OpenRouter.*502/);
+    expect(fill(en["err.auth.body"], { provider: "OpenRouter" })).toContain("OpenRouter rejected");
+  });
   it("follow-up adds a question turn, hides 'more', and a new answer streams after it", () => {
     let s = run([turn(1), delta(1, "a"), done(1)], start());
     s = run([{ type: "request", kind: "follow", text: "why?" }, turn(2), delta(2, "b"), done(2)], s);

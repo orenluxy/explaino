@@ -231,6 +231,9 @@ pub struct StreamPush {
     pub event: contracts::Event,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub offset: Option<usize>,
+    /// Display name of the provider that answered (or failed). Set on error events only, so the error text can name it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub provider_name: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

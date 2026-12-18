@@ -43,7 +43,7 @@ export type Action =
   | { type: "context"; ctx: PopupContext }
   | { type: "request"; kind: "more" | "follow" | "regen" | "retry"; text?: string }
   | { type: "turn"; stage: StageId; turn_id: TurnId }
-  | { type: "stream"; turn_id: TurnId; event: StreamEvent; offset?: number }
+  | { type: "stream"; turn_id: TurnId; event: StreamEvent; offset?: number; provider_name?: string }
   /** A stream-starting IPC call itself failed (more, retry, set_language, set_level, follow_up). */
   | { type: "fail"; error: ErrorInfo }
   | { type: "stop" };
@@ -177,6 +177,7 @@ export function reduce(s: PopupState, a: Action): PopupState {
       }
       if (e.type === "done") return { ...s, phase: "done", turnId: null, needOffset: false };
       const info = normalizeProviderError(e.error);
+      if (a.provider_name) info.provider = a.provider_name;
       if (info.kind === "cancelled") return { ...s, phase: "stopped", turnId: null, needOffset: false };
       return { ...s, phase: "error", error: info, turnId: null, needOffset: false };
     }
