@@ -320,6 +320,8 @@ pub struct BrowserSignIn {
     opener: Arc<dyn UrlOpener>,
     transport: Arc<dyn HttpTransport>,
     timeout: Duration,
+    /// Cancel handle of the sign-in that is waiting for the browser (None when none runs).
+    running: Mutex<Option<providers::openrouter_auth::CancelHandle>>,
 }
 
 impl BrowserSignIn {
@@ -328,6 +330,7 @@ impl BrowserSignIn {
             opener,
             transport: Arc::new(UreqTransport::new()),
             timeout: providers::openrouter_auth::CALLBACK_TIMEOUT,
+            running: Mutex::new(None),
         }
     }
     pub fn with_transport(mut self, t: Arc<dyn HttpTransport>) -> Self {
@@ -341,13 +344,23 @@ impl OpenRouterSignIn for BrowserSignIn {
         use providers::openrouter_auth as auth;
         let session = auth::start().map_err(|_| SignInError::Failed)?;
         let url = session.authorize_url.clone();
-        self.opener.open(&url).map_err(|_| SignInError::Failed)?;
-        let cb = session.wait_for_callback(self.timeout).map_err(|e| match e {
-            auth::AuthError::Cancelled => SignInError::Cancelled,
-            auth::AuthError::Timeout => SignInError::Timeout,
-            _ => SignInError::Failed,
-        })?;
+        *self.running.lock().unwrap_or_else(|e| e.into_inner()) = Some(session.cancel_handle());
+        let opened = self.opener.open(&url).map_err(|_| SignInError::Failed);
+        let waited = opened.and_then(|()| {
+            session.wait_for_callback(self.timeout).map_err(|e| match e {
+                auth::AuthError::Cancelled => SignInError::Cancelled,
+                auth::AuthError::Timeout => SignInError::Timeout,
+                _ => SignInError::Failed,
+            })
+        });
+        *self.running.lock().unwrap_or_else(|e| e.into_inner()) = None;
+        let cb = waited?;
         let key = cb.exchange(self.transport.as_ref()).map_err(|_| SignInError::Failed)?;
         Ok(SecretString::new(key.expose()))
+    }
+    fn cancel(&self) {
+        if let Some(h) = self.running.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
+            h.cancel();
+        }
     }
 }

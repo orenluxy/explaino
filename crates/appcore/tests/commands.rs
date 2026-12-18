@@ -170,9 +170,30 @@ fn openrouter_sign_in_errors_are_typed() {
     use appcore::ports::SignInError;
     let rig = Rig::new();
     for (e, code) in [(SignInError::Cancelled, "sign_in_cancelled"), (SignInError::Timeout, "sign_in_timeout"), (SignInError::Failed, "sign_in_failed")] {
-        *rig.signin.0.lock().unwrap() = Err(e);
+        *rig.signin.result.lock().unwrap() = Err(e);
         assert_eq!(err(&rig, "openrouter_sign_in", Value::Null).code, code);
     }
+}
+
+#[test]
+fn openrouter_sign_in_is_single_flight_and_wizard_close_cancels_it() {
+    use std::sync::atomic::Ordering::SeqCst;
+    let rig = Rig::new();
+    rig.signin.block.store(true, SeqCst);
+    std::thread::scope(|s| {
+        let first = s.spawn(|| err(&rig, "openrouter_sign_in", Value::Null));
+        while !rig.signin.started.load(SeqCst) {
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
+        // A second click while the first waits is refused.
+        assert_eq!(err(&rig, "openrouter_sign_in", Value::Null).code, "sign_in_busy");
+        // Closing the wizard cancels the waiting one.
+        ok(&rig, "wizard_close", Value::Null);
+        assert_eq!(first.join().unwrap().code, "sign_in_cancelled");
+    });
+    // The flag was released: a new sign-in runs.
+    rig.signin.block.store(false, SeqCst);
+    ok(&rig, "openrouter_sign_in", Value::Null);
 }
 
 #[test]

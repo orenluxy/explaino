@@ -158,17 +158,42 @@ impl KeyTester for FakeKeyTester {
     }
 }
 
-pub struct FakeSignIn(pub Mutex<Result<String, SignInError>>);
+pub struct FakeSignIn {
+    pub result: Mutex<Result<String, SignInError>>,
+    /// While true, `sign_in` waits (like the browser flow) until `cancel` is called.
+    pub block: std::sync::atomic::AtomicBool,
+    pub started: std::sync::atomic::AtomicBool,
+    pub cancelled: std::sync::atomic::AtomicBool,
+}
 
 impl Default for FakeSignIn {
     fn default() -> Self {
-        Self(Mutex::new(Ok("or-key-from-signin".into())))
+        Self {
+            result: Mutex::new(Ok("or-key-from-signin".into())),
+            block: Default::default(),
+            started: Default::default(),
+            cancelled: Default::default(),
+        }
     }
 }
 
 impl OpenRouterSignIn for FakeSignIn {
     fn sign_in(&self) -> Result<SecretString, SignInError> {
-        lock(&self.0).clone().map(SecretString::new)
+        use std::sync::atomic::Ordering::SeqCst;
+        self.started.store(true, SeqCst);
+        if self.block.load(SeqCst) {
+            for _ in 0..1000 {
+                if self.cancelled.swap(false, SeqCst) {
+                    return Err(SignInError::Cancelled);
+                }
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            }
+            return Err(SignInError::Timeout);
+        }
+        lock(&self.result).clone().map(SecretString::new)
+    }
+    fn cancel(&self) {
+        self.cancelled.store(true, std::sync::atomic::Ordering::SeqCst);
     }
 }
 

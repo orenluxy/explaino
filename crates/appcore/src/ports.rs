@@ -61,6 +61,8 @@ pub enum SignInError {
 /// run it on a thread. The returned secret is the API key OpenRouter issues.
 pub trait OpenRouterSignIn: Send + Sync {
     fn sign_in(&self) -> Result<SecretString, SignInError>;
+    /// End a running `sign_in` early: it returns `Cancelled`. A no-op when none runs.
+    fn cancel(&self) {}
 }
 
 /// Opens an http(s) URL in the default browser.

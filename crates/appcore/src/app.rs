@@ -131,6 +131,8 @@ struct Core {
     sh: Arc<Shared>,
     key_tester: Arc<dyn KeyTester>,
     signin: Arc<dyn OpenRouterSignIn>,
+    /// One sign-in at a time: a second click while the browser flow waits must not start another listener.
+    signin_busy: std::sync::atomic::AtomicBool,
     clock: Arc<dyn Clock>,
     probe: Arc<dyn HotkeyProbe>,
     alive: Arc<dyn AliveService>,
@@ -349,6 +351,7 @@ impl App {
             sh: sh.clone(),
             key_tester: s.key_tester,
             signin: s.signin,
+            signin_busy: std::sync::atomic::AtomicBool::new(false),
             clock: s.clock,
             probe: s.probe,
             alive: s.alive,
@@ -507,6 +510,18 @@ impl App {
 
     /// Blocks up to ~3 minutes. Run it on a thread or as an async Tauri command.
     pub fn openrouter_sign_in(&self) -> IpcResult<()> {
+        use std::sync::atomic::Ordering;
+        // Single flight: a second call while one waits is refused, not queued.
+        if self.core.signin_busy.swap(true, Ordering::SeqCst) {
+            return Err(IpcError::new("sign_in_busy"));
+        }
+        struct Release<'a>(&'a std::sync::atomic::AtomicBool);
+        impl Drop for Release<'_> {
+            fn drop(&mut self) {
+                self.0.store(false, Ordering::SeqCst);
+            }
+        }
+        let _release = Release(&self.core.signin_busy);
         match self.core.signin.sign_in() {
             Ok(key) => {
                 let k = secret_key(ProviderId::OpenRouter, PURPOSE_OAUTH).ok_or_else(IpcError::internal)?;
@@ -585,6 +600,8 @@ impl App {
             s.wizard_done = true;
             self.settings_save(s)
         });
+        // A sign-in still waiting for the browser ends with the window that started it.
+        self.core.signin.cancel();
         self.core.sh.host.hide_wizard();
         saved
     }
