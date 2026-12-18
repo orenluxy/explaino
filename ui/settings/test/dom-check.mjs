@@ -86,10 +86,13 @@ try {
     check(`${lang}: nav is a vertical list of 8 on the ${lang === "he" ? "right" : "left"}, beside the page`, nav.vertical && nav.navEndsBeforePage && nav.count === 8, JSON.stringify(nav));
     // natural desktop type and flat surfaces (no glass "app" look)
     const ty = JSON.parse(await ev(`(()=>{const f=(q)=>parseFloat(getComputedStyle(document.querySelector(q)).fontSize);const sh=getComputedStyle(document.querySelector('.se-shell'));return JSON.stringify({body:f('.se-page:not([hidden]) .se-hint'),h2:f('.se-page:not([hidden]) h2'),btn:f('[data-testid=save]'),bodyRoot:f('body'),blur:sh.backdropFilter,radius:sh.borderRadius,shadow:sh.boxShadow})})()`));
-    check(`${lang}: body text 13-15px (hint line is 12px, so read the root), page title ~20px, buttons 13-15px`, ty.bodyRoot >= 13 && ty.bodyRoot <= 15 && ty.h2 >= 19 && ty.h2 <= 21 && ty.btn >= 13 && ty.btn <= 15, JSON.stringify(ty));
+    check(`${lang}: VS Code-like type: body 13px (hint line is 12px, so read the root), page title 18px, buttons 13px`, ty.bodyRoot === 13 && ty.h2 === 18 && ty.btn === 13, JSON.stringify(ty));
     check(`${lang}: window surface is flat (no blur, no radius, no shadow)`, (ty.blur === "none" || ty.blur === "") && ty.radius === "0px" && ty.shadow === "none", JSON.stringify(ty));
     const fit = JSON.parse(await ev(`(()=>{const b=document.querySelector('.se-bar').getBoundingClientRect();return JSON.stringify({barBottom:Math.round(b.bottom),vh:innerHeight,docScroll:document.documentElement.scrollHeight>innerHeight})})()`));
     check(`${lang}: footer stays at the bottom edge and the window itself does not scroll`, Math.abs(fit.barBottom - fit.vh) <= 1 && !fit.docScroll, JSON.stringify(fit));
+    // no cards: provider/field blocks have no box, only thin separators; nav rows are 28px
+    const flat = JSON.parse(await ev(`(()=>{const f=document.querySelector('.se-page:not([hidden]) .se-field');const cs=getComputedStyle(f);const n=document.querySelector('.se-nav-link');const c=[...document.querySelectorAll('.glass-card')].map(e=>{const s=getComputedStyle(e);return s.borderTopWidth+s.boxShadow});return JSON.stringify({sepBottom:cs.borderBottomWidth,sepTop:cs.borderTopWidth,navH:Math.round(n.getBoundingClientRect().height),cards:c})})()`));
+    check(`${lang}: no cards (cards have no border or shadow), thin separator between blocks, nav rows 28px`, flat.sepBottom === "1px" && flat.sepTop === "0px" && flat.navH === 28 && flat.cards.every((x) => x.startsWith("0px") && x.endsWith("none")), JSON.stringify(flat));
     const keycapsDir = await ev(`getComputedStyle(document.querySelector('[data-testid=hk-main-value]')).direction`);
     check(`${lang}: hotkey caps stay LTR`, keycapsDir === "ltr", keycapsDir);
 

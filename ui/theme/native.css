@@ -1,10 +1,12 @@
-/* Plain "Windows app" look for the settings window, the wizard and the mini menu.
-   Loaded after theme.css. Colours and spacing still come from the theme tokens; this file only turns the glass
-   surfaces flat and sets desktop-size type (body 14px, page title 20px, section title 15px) and modest controls.
+/* Plain desktop look (VS Code / Discord style) for the settings window, the wizard and the mini menu.
+   Loaded after theme.css. Flat: no cards, no glass, no shadows. 13px text, thin separators, small square controls.
+   Colours and spacing still come from the theme tokens; in dark mode this file only pulls the tokens to
+   neutral greys inside `.native` (the blue tint of the popup theme looks out of place in a settings window).
    Logical properties only. No inline styles (CSP). */
+html:has(.native), html:has(.native) body { font-size: 13px; line-height: 20px; }
 .native {
-  font-size: 14px;
-  line-height: 1.4;
+  font-size: 13px;
+  line-height: 20px;
   color: var(--color-text);
   background-color: var(--color-surface);
   border: 0;
@@ -13,33 +15,61 @@
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
 }
+:root[data-theme="dark"] .native {
+  --color-surface: #202020; --color-surface-raised: #252525; --color-text: #e6e6e6; --color-text-muted: #9d9d9d;
+  --color-border: #3c3c3c; --color-accent: #4cc2ff; --color-accent-text: #000000;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]):not([data-theme="dark"]) .native {
+    --color-surface: #202020; --color-surface-raised: #252525; --color-text: #e6e6e6; --color-text-muted: #9d9d9d;
+    --color-border: #3c3c3c; --color-accent: #4cc2ff; --color-accent-text: #000000;
+  }
+}
 .native::before, .native::after { display: none; }
 
-.native h1, .native h2, .native h3 { font-weight: 600; line-height: 1.25; }
-.native h2 { font-size: 20px; }
-.native h3, .native .se-field legend, .native .se-label { font-size: 14px; }
-.native .se-hint, .native .se-msg, .native .se-bar-text, .native .chip { font-size: 12px; }
+/* Type: page title 18px; small muted caps-less labels over each block; hints 12px. */
+.native h1, .native h2, .native h3 { font-weight: 600; line-height: 24px; }
+.native h2 { font-size: 18px; margin-block-end: var(--space-2); }
+.native h3 { font-size: 13px; line-height: 20px; }
+.native .se-field legend, .native .se-label { font-size: 12px; line-height: 16px; color: var(--color-text-muted); }
+.native .se-hint, .native .se-msg, .native .se-bar-text, .native .chip { font-size: 12px; line-height: 16px; }
 
-.native .glass-button {
-  min-block-size: 30px;
-  padding-block: 4px;
-  padding-inline: 16px;
-  font-weight: 400;
-  border-radius: 4px;
-  box-shadow: none;
-}
-.native .glass-button--primary { font-weight: 600; }
-.native .glass-input {
-  min-block-size: 30px;
-  padding-block: 4px;
-  padding-inline: 8px;
-  border-radius: 4px;
-  box-shadow: none;
-}
-.native select.glass-input { padding-inline: 6px; }
+/* Blocks are separated by a thin line, never boxed. */
+.native .se-field { margin: 0; padding-block: var(--space-3); border-block-end: 1px solid var(--color-border); }
+.native .se-section > .se-field:last-child { border-block-end: 0; }
 .native .glass-card {
-  padding: var(--space-3);
-  border-radius: 6px;
+  padding: 0;
+  background-color: transparent;
+  border: 0;
+  border-radius: 0;
   box-shadow: none;
 }
-.native .strip { border-radius: 4px; font-size: 13px; }
+.native .se-provider--low { padding-inline-start: var(--space-3); border-inline-start: 2px solid var(--color-warning); }
+.native .strip { border-radius: 2px; font-size: 12px; }
+.native .se-pre { background-color: var(--color-surface-raised); border-radius: 2px; }
+
+/* Controls: 26px, 2px corners, 1px line. Primary = accent fill. */
+.native .glass-button {
+  min-block-size: 26px;
+  padding-block: 0;
+  padding-inline: 14px;
+  font-weight: 400;
+  background-color: transparent;
+  border-radius: 2px;
+  box-shadow: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+.native .glass-button:hover { background-color: var(--color-surface-raised); }
+.native .glass-button--primary { font-weight: 400; background-color: var(--color-accent); border-color: var(--color-accent); }
+.native .glass-button--primary:hover { background-color: var(--color-accent); }
+.native .glass-input {
+  min-block-size: 26px;
+  padding-block: 0;
+  padding-inline: 8px;
+  background-color: var(--color-surface-raised);
+  border-radius: 2px;
+  box-shadow: none;
+}
+.native textarea.glass-input { padding-block: 4px; }
+.native select.glass-input { padding-inline: 6px; }
