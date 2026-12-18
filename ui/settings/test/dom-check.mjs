@@ -218,6 +218,14 @@ try {
   const orCard = await ev(`JSON.stringify({card:[...document.querySelectorAll('.se-provider')].filter(e=>e.offsetParent!==null).map(c=>c.dataset.provider),signin:[...document.querySelectorAll('.se-provider button')].filter(e=>e.offsetParent!==null).some(b=>b.textContent.includes('Sign in'))})`);
   check("OpenRouter quick button shows its card with the sign-in button", orCard === '{"card":["openrouter"],"signin":true}', orCard);
 
+  // sign in: "Signed in." appears exactly once, and the stored provider becomes OpenRouter without an "unsaved" bar
+  await ev(`[...document.querySelectorAll('.se-provider button')].filter(e=>e.offsetParent!==null).find(b=>b.textContent.includes('Sign in')).click()`);
+  await sleep(300);
+  const signedTxt = await ev(`JSON.stringify({n:[...document.querySelectorAll('.se-provider')].filter(e=>e.offsetParent!==null).map(c=>c.textContent.split('Signed in.').length-1)[0],bar:document.querySelector('.se-bar')?.textContent??''})`);
+  const signedObj = JSON.parse(signedTxt);
+  check("after sign-in the 'Signed in.' text appears once", signedObj.n === 1, signedTxt);
+  check("after sign-in OpenRouter is the stored provider: no unsaved-changes bar", !signedObj.bar.includes("unsaved"), signedTxt);
+
   // about-me: a long paste is cut by code points, and the user is told
   await open(`mock=1&lang=en`);
   await setValue("#about-me", "x".repeat(20005));

@@ -72,7 +72,8 @@
     busy = "signin"; msg = null;
     try {
       await api.openrouterSignIn();
-      msg = { kind: "ok", text: t("pv.signin.done") };
+      // No message of its own: the signed-in line below already says "connected" once the status is read again.
+      msg = null;
       onChanged();
     } catch {
       msg = { kind: "error", text: t("pv.signin.failed") };

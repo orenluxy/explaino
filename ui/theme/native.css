@@ -33,6 +33,7 @@ html:has(.native), html:has(.native) body { font-size: 13px; line-height: 20px; 
 .native h3 { font-size: 13px; line-height: 20px; }
 .native .se-field legend, .native .se-label { font-size: 12px; line-height: 16px; color: var(--color-text-muted); }
 .native .se-hint, .native .se-msg, .native .se-bar-text, .native .chip { font-size: 12px; line-height: 16px; }
+.native .se-hint, .native .se-msg { text-wrap: pretty; }
 
 /* Blocks are separated by a thin line, never boxed. */
 .native .se-field { margin: 0; padding-block: var(--space-3); border-block-end: 1px solid var(--color-border); }

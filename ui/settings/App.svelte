@@ -136,7 +136,17 @@
 
   async function refreshStatuses() {
     try { statuses = await api.providersStatus(); } catch { /* keep the old list */ }
+    // A sign-in stores its provider in the backend. Adopt it in the draft AND the saved copy, so it is neither
+    // lost on save nor shown as an unsaved change. Other unsaved edits stay as they are.
+    try {
+      const stored = (await api.settingsLoad()).settings.provider;
+      if (stored !== saved_provider()) {
+        draft.provider = stored;
+        saved = JSON.stringify({ ...(JSON.parse(saved) as Settings), provider: stored });
+      }
+    } catch { /* keep the draft */ }
   }
+  const saved_provider = () => (JSON.parse(saved) as Settings).provider;
   async function afterDelete() {
     try { await loadAll(); langPick = null; epoch++; } catch { phase = "failed"; }
   }

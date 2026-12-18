@@ -102,7 +102,7 @@ export function createSettingsMock(search: string): Invoke {
         if (args.provider === "openrouter") signedIn = false;
         return undefined;
       }
-      case "openrouter_sign_in": signedIn = true; return undefined;
+      case "openrouter_sign_in": signedIn = true; settings = { ...settings, provider: "openrouter" }; return undefined; // like the backend: signing in makes it the stored provider
       case "capture_paused_get": return paused;
       case "capture_paused_set": paused = Boolean(args.paused); return undefined;
       case "alive_ping_preview":
