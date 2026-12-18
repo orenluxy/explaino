@@ -525,11 +525,27 @@ impl App {
         match self.core.signin.sign_in() {
             Ok(key) => {
                 let k = secret_key(ProviderId::OpenRouter, PURPOSE_OAUTH).ok_or_else(IpcError::internal)?;
-                self.core.secrets.set(&k, &key).map_err(|_| IpcError::with_message("secret_store", "the key could not be stored"))
+                self.core.secrets.set(&k, &key).map_err(|_| IpcError::with_message("secret_store", "the key could not be stored"))?;
+                self.make_openrouter_active();
+                Ok(())
             }
             Err(SignInError::Cancelled) => Err(IpcError::new("sign_in_cancelled")),
             Err(SignInError::Timeout) => Err(IpcError::new("sign_in_timeout")),
             Err(SignInError::Failed) => Err(IpcError::new("sign_in_failed")),
+        }
+    }
+
+    /// A signed-in user expects the requests to go to OpenRouter. Store that choice now, keeping every other
+    /// setting. Best effort: the key is already stored, a settings file that cannot be read stays untouched.
+    fn make_openrouter_active(&self) {
+        let Ok(l) = settings::load(&self.core.data_dir) else { return };
+        let mut s = l.settings;
+        if s.provider == Some(ProviderId::OpenRouter) {
+            return;
+        }
+        s.provider = Some(ProviderId::OpenRouter);
+        if settings::save(&self.core.data_dir, &s).is_ok() {
+            self.core.sh.host.settings_saved(&s);
         }
     }
 

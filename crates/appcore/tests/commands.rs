@@ -351,3 +351,24 @@ fn attach_files_sniffs_bytes_not_names() {
     assert_eq!(res[2]["rejection"], "other");
     ok(&rig, "popup_remove_attachment", json!({ "id": "file-1" }));
 }
+
+#[test]
+fn openrouter_sign_in_makes_openrouter_the_stored_provider_and_keeps_other_settings() {
+    let rig = Rig::new();
+    let mut s = ok(&rig, "settings_load", Value::Null)["settings"].clone();
+    s["hotkey"] = json!("Ctrl+Alt+E");
+    assert_eq!(s["provider"], "anthropic");
+    ok(&rig, "settings_save", json!({ "settings": s }));
+    ok(&rig, "openrouter_sign_in", Value::Null);
+    let back = ok(&rig, "settings_load", Value::Null)["settings"].clone();
+    assert_eq!(back["provider"], "openrouter");
+    assert_eq!(back["hotkey"], "Ctrl+Alt+E");
+}
+
+#[test]
+fn failed_sign_in_leaves_the_stored_provider_alone() {
+    let rig = Rig::new();
+    *rig.signin.result.lock().unwrap() = Err(appcore::ports::SignInError::Failed);
+    let _ = err(&rig, "openrouter_sign_in", Value::Null);
+    assert_eq!(ok(&rig, "settings_load", Value::Null)["settings"]["provider"], "anthropic");
+}
