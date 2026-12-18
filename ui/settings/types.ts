@@ -37,6 +37,8 @@ export interface Settings {
   alive_ping: boolean;
   /** Silent automatic updates (default on). Off: no check, no download, no install. */
   auto_update: boolean;
+  /** The first-run wizard was finished or skipped. The settings page only carries it through a save. */
+  wizard_done: boolean;
 }
 
 /** `LoadStatus` of crates/settings, flattened to a string for the UI. */

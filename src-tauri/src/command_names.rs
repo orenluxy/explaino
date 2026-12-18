@@ -2,7 +2,7 @@
 // Plain `include!` file: no `use`, no module items besides the constant.
 
 /// Every command that `appcore` implements. Each one has exactly one `#[tauri::command]` in `commands.rs`.
-pub const COMMANDS: [&str; 39] = [
+pub const COMMANDS: [&str; 40] = [
     "settings_load",
     "settings_save",
     "languages_list",
@@ -18,6 +18,7 @@ pub const COMMANDS: [&str; 39] = [
     "delete_everything",
     "app_info",
     "open_selftest",
+    "wizard_close",
     "popup_get_context",
     "popup_more",
     "popup_follow_up",

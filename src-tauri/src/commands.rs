@@ -119,6 +119,12 @@ async fn open_selftest(app: Core<'_>) -> Res<()> {
     call(&app, |a| a.open_selftest()).await
 }
 
+/// The first-run wizard was finished or skipped: appcore remembers it and the host hides the window.
+#[tauri::command(rename_all = "snake_case")]
+async fn wizard_close(app: Core<'_>) -> Res<()> {
+    call_r(&app, |a| a.wizard_close()).await
+}
+
 // ------------------------------------------------------------------ popup
 
 #[tauri::command(rename_all = "snake_case")]
@@ -250,8 +256,17 @@ async fn selftest_copy(host: State<'_, Arc<Host>>, text: String) -> Res<()> {
 /// A page calls this once after it mounted. It is the only writer of "the UI rendered" (an error page
 /// never mounts, so it never calls it); `Finished` of a page load is NOT used (wry fires it on failures too).
 #[tauri::command(rename_all = "snake_case")]
-async fn ui_ready(window: tauri::WebviewWindow, life: State<'_, Arc<crate::lifecycle::Lifecycle>>) -> Res<()> {
+async fn ui_ready(
+    window: tauri::WebviewWindow,
+    life: State<'_, Arc<crate::lifecycle::Lifecycle>>,
+    wizard: State<'_, Arc<crate::lifecycle::WizardGate>>,
+) -> Res<()> {
     life.mark_ui_ready();
+    // First run: the wizard window opens only when its own page has rendered (no blank window) AND the
+    // startup decided it is wanted (`WizardGate`: whichever comes second shows it, exactly once).
+    if window.label() == crate::contract::WIZARD && wizard.page_ready() {
+        crate::host::show_wizard_window(&window);
+    }
     // Test probe (off unless the launch environment turned it on): which page said so. The label is the window's, not the page's.
     crate::probe::emit("ui_ready", &[("label", crate::probe::V::S(window.label()))]);
     Ok(())
@@ -314,6 +329,7 @@ pub fn handler() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static 
         delete_everything,
         app_info,
         open_selftest,
+        wizard_close,
         popup_get_context,
         popup_more,
         popup_follow_up,

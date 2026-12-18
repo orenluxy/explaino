@@ -82,6 +82,7 @@ impl LaunchPorts for Ports {
         // `Lifecycle` is managed here, before any window exists: a page may call `ui_ready` before `setup` ends.
         let builder = tauri::Builder::default()
             .manage(life.clone())
+            .manage(Arc::new(crate::lifecycle::WizardGate::default()))
             .invoke_handler(commands::handler())
             .on_window_event(|window, event| {
                 // The app lives in the tray: closing a window hides it. The windows are reused.
@@ -187,6 +188,12 @@ fn setup(app: &mut tauri::App, life: Arc<Lifecycle>, hook: Option<Arc<Hook>>, da
     );
     let core = Arc::new(App::new(services));
     host.attach(core.clone());
+    // First run: nothing configured and the wizard not finished. The window opens when its page rendered too.
+    let wizard_wanted = core.wizard_needed();
+    probe::emit("wizard_decision", &[("needed", V::B(wizard_wanted))]);
+    if wizard_wanted && app.state::<Arc<crate::lifecycle::WizardGate>>().want() {
+        host.show_wizard();
+    }
     app.manage(core.clone());
     app.manage(host);
     app.manage(Arc::new(SelftestState { version, state }));

@@ -89,6 +89,9 @@ impl HostActions for FakeHost {
     fn open_selftest(&self) {
         self.rec("open_selftest")
     }
+    fn hide_wizard(&self) {
+        self.rec("hide_wizard")
+    }
     fn start_region_marking(&self) {
         self.rec("start_region_marking")
     }

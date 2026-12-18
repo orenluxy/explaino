@@ -277,6 +277,9 @@ pub struct Settings {
     /// Silent automatic updates, default ON. A file written before this field existed loads as ON
     /// (serde default). OFF: the update client does no check, no download and no install.
     pub auto_update: bool,
+    /// The first-run setup wizard was finished or skipped. Default false (a file written before this
+    /// field existed loads as false); "delete everything" removes the file, so the wizard shows again.
+    pub wizard_done: bool,
 }
 
 /// A settings file with no `schema_version` is a legacy file (version 0), so T2's migration can see it.
@@ -305,6 +308,7 @@ impl Default for Settings {
             block_rules: Vec::new(),
             alive_ping: true,
             auto_update: true,
+            wizard_done: false,
         }
     }
 }
@@ -436,6 +440,15 @@ mod tests {
         assert!(old.auto_update, "a file written before the field existed means ON");
         let off: Settings = serde_json::from_str("{\"schema_version\":1,\"auto_update\":false}").unwrap();
         assert!(!off.auto_update);
+    }
+
+    #[test]
+    fn wizard_done_defaults_off_and_an_old_file_without_it_loads_off() {
+        assert!(!Settings::default().wizard_done);
+        let old: Settings = serde_json::from_str("{\"schema_version\":1,\"auto_update\":false}").unwrap();
+        assert!(!old.wizard_done, "a file written before the field existed means not done");
+        let done: Settings = serde_json::from_str("{\"schema_version\":1,\"wizard_done\":true}").unwrap();
+        assert!(done.wizard_done);
     }
 
     #[test]

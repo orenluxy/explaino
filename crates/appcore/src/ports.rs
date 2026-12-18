@@ -102,6 +102,8 @@ pub trait HostActions: Send + Sync {
     fn hide_preview(&self);
     fn open_settings(&self);
     fn open_selftest(&self);
+    /// Hide the first-run wizard window (it was finished or skipped).
+    fn hide_wizard(&self);
     /// Starts the region overlay (V6). The result comes back through `App::region_selected`.
     fn start_region_marking(&self);
     fn open_url(&self, url: &str) -> Result<(), PortError>;

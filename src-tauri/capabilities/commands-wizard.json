@@ -1,0 +1,19 @@
+{
+  "identifier": "commands-wizard",
+  "description": "The app commands the first-run wizard calls (ui/wizard/ipc.ts) and no others. Checked by a test against that file.",
+  "windows": [
+    "wizard"
+  ],
+  "permissions": [
+    "allow-settings-load",
+    "allow-settings-save",
+    "allow-hotkey-check",
+    "allow-providers-status",
+    "allow-provider-key-save",
+    "allow-provider-key-test",
+    "allow-provider-key-delete",
+    "allow-openrouter-sign-in",
+    "allow-wizard-close",
+    "allow-ui-ready"
+  ]
+}

@@ -70,3 +70,5 @@ export const api = {
   uiReady: () => call<void>("ui_ready"),
 };
 export type Api = typeof api;
+/** The four commands a provider card uses. The first-run wizard has its own `api` with these and no more. */
+export type ProviderApi = Pick<Api, "providerKeySave" | "providerKeyTest" | "providerKeyDelete" | "openrouterSignIn">;

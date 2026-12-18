@@ -371,8 +371,8 @@ mod tests {
         all
     }
 
-    /// Windows with no `ipc.ts` and no app command (static pages).
-    const STATIC_WINDOWS: [&str; 1] = [WIZARD];
+    /// Windows with no `ipc.ts` and no app command (static pages). None today: the wizard has its own.
+    const STATIC_WINDOWS: [&str; 0] = [];
 
     fn conf() -> serde_json::Value {
         serde_json::from_str(

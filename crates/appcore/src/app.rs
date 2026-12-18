@@ -49,6 +49,11 @@ pub const EXTRA_OWNED_DIRS: [&str; 1] = ["updates"];
 pub const WEBVIEW_PROFILE_DIR: &str = "EBWebView";
 const DEFERRED_DIRS: [&str; 1] = [WEBVIEW_PROFILE_DIR];
 
+/// The first-run rule, pure: not done yet and nothing configured.
+fn wizard_decision(done: bool, statuses: &[ProviderStatus]) -> bool {
+    !done && !statuses.iter().any(|p| p.has_key || p.signed_in)
+}
+
 /// The names `delete_everything` and the launch-time wipe act on (see the three constants above).
 pub fn owned_names() -> settings::Owned<'static> {
     settings::Owned { files: &EXTRA_OWNED_FILES, dirs: &EXTRA_OWNED_DIRS, deferred_dirs: &DEFERRED_DIRS }
@@ -559,6 +564,27 @@ impl App {
         self.core.sh.host.open_selftest();
     }
 
+    /// First-run decision (the shell asks once at startup): show the setup wizard only when the user has
+    /// not finished or skipped it AND no provider is set up yet (no key for a direct provider, not signed in
+    /// to OpenRouter). A settings file that cannot be read means "no": a wizard must never block a user whose
+    /// file is merely locked for a moment.
+    pub fn wizard_needed(&self) -> bool {
+        let Ok(l) = settings::load(&self.core.data_dir) else { return false };
+        wizard_decision(l.settings.wizard_done, &self.providers_status())
+    }
+
+    /// The wizard was finished or skipped: remember it and hide the window. The window is hidden even when
+    /// the file cannot be written (the user must never be trapped); the error is still returned.
+    pub fn wizard_close(&self) -> IpcResult<()> {
+        let saved = settings::load(&self.core.data_dir).map_err(map_settings_err).and_then(|l| {
+            let mut s = l.settings;
+            s.wizard_done = true;
+            self.settings_save(s)
+        });
+        self.core.sh.host.hide_wizard();
+        saved
+    }
+
     // ------------------------------------------------------------------ popup
 
     pub fn popup_get_context(&self) -> Option<PopupContext> {
@@ -797,6 +823,10 @@ impl App {
             "app_info" => out(self.app_info()),
             "open_selftest" => {
                 self.open_selftest();
+                unit()
+            }
+            "wizard_close" => {
+                self.wizard_close()?;
                 unit()
             }
             "popup_get_context" => out(self.popup_get_context()),

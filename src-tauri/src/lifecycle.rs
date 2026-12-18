@@ -82,6 +82,33 @@ pub const HEALTHY_RETRY_STEP: std::time::Duration = std::time::Duration::from_se
 pub const INSTANCE_WAIT: std::time::Duration = std::time::Duration::from_secs(5);
 pub const INSTANCE_STEP: std::time::Duration = std::time::Duration::from_millis(250);
 
+/// The first-run wizard opens when two things are both true: startup decided it is wanted
+/// (`App::wizard_needed`) and the wizard page rendered (`ui_ready` from the `wizard` window). They happen
+/// in either order (a page may call `ui_ready` before `setup` ends), so each side records itself and the
+/// SECOND one gets `true`, exactly once: the wizard is never shown blank and never twice.
+#[derive(Debug, Default)]
+pub struct WizardGate(std::sync::atomic::AtomicU8);
+
+impl WizardGate {
+    const WANTED: u8 = 1;
+    const PAGE: u8 = 2;
+
+    /// Startup says the wizard is wanted. `true` = the page was ready first: show it now.
+    pub fn want(&self) -> bool {
+        self.set(Self::WANTED, Self::PAGE)
+    }
+
+    /// The wizard page rendered. `true` = startup wanted it first: show it now.
+    pub fn page_ready(&self) -> bool {
+        self.set(Self::PAGE, Self::WANTED)
+    }
+
+    fn set(&self, mine: u8, other: u8) -> bool {
+        let before = self.0.fetch_or(mine, Ordering::SeqCst);
+        before & mine == 0 && before & other != 0
+    }
+}
+
 /// What a launch needs from the outside. `run.rs` implements it with the real Tauri and Win32 calls;
 /// the tests implement it with a recorder, so the ORDER is checked on Linux.
 pub trait LaunchPorts {
@@ -263,6 +290,26 @@ mod tests {
         assert_eq!(got, None);
         assert_eq!(slept, INSTANCE_WAIT);
         assert_eq!(tries, 21);
+    }
+
+    #[test]
+    fn the_wizard_opens_once_when_both_the_decision_and_the_page_are_in_either_order() {
+        let g = WizardGate::default();
+        assert!(!g.want(), "page not ready yet: nothing to show");
+        assert!(g.page_ready(), "the second side shows it");
+        assert!(!g.page_ready() && !g.want(), "never twice (a page reload calls ui_ready again)");
+
+        let g = WizardGate::default();
+        assert!(!g.page_ready());
+        assert!(g.want());
+        assert!(!g.want());
+    }
+
+    #[test]
+    fn a_page_that_renders_without_the_decision_never_opens_the_wizard() {
+        let g = WizardGate::default();
+        assert!(!g.page_ready(), "an already configured user: the wizard page loads hidden and stays hidden");
+        assert!(!g.page_ready());
     }
 
     #[test]

@@ -15,7 +15,7 @@ export function defaultSettings(): Settings {
     schema_version: 1, ui_language: "he", appearance: "system", glass: "full", language_mode: "same_as_text",
     level: "highschool", depth_start: "one", about_me: "", provider: null, hotkey: "", region_hotkey: null,
     preview_before_send: false, confirm_low_privacy: true, redaction: true, history_mode: "off", block_rules: [],
-    alive_ping: true, auto_update: true,
+    alive_ping: true, auto_update: true, wizard_done: false,
   };
 }
 
@@ -112,6 +112,7 @@ export function createSettingsMock(search: string): Invoke {
         return undefined;
       }
       case "app_info": return { version: "0.1.0", updated_date: "2026-11-30", updates_available: !scenarios.has("nostore") };
+      case "wizard_close": settings = { ...settings, wizard_done: true }; return undefined;
       case "open_selftest": {
         const l = new URLSearchParams(search);
         globalThis.location.assign(`../selftest/index.html?${l.toString()}`);

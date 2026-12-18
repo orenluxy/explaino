@@ -31,7 +31,7 @@ fn rt_settings_load_save_ui_shape() {
     for k in [
         "schema_version", "ui_language", "appearance", "glass", "language_mode", "level", "depth_start", "about_me",
         "provider", "hotkey", "region_hotkey", "preview_before_send", "confirm_low_privacy", "redaction", "history_mode",
-        "block_rules", "alive_ping", "auto_update",
+        "block_rules", "alive_ping", "auto_update", "wizard_done",
     ] {
         assert!(s.get(k).is_some(), "Settings.{k} missing on the wire");
     }

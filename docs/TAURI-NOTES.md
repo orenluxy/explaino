@@ -93,7 +93,9 @@ UNVERIFIED at runtime:
   waits 50 ms more, maps with physical client size / CSS viewport per axis (`shell::region::to_physical`) and calls `App::region_selected`.
   DWM hide transitions are turned off for that window. Not run: focus on show, the hide timing, that the previous app is in front again at capture.
 
+First-run wizard: DONE (`ui/wizard`, `App::wizard_needed`, `lifecycle::WizardGate`). It opens when no provider is set up and `Settings::wizard_done` is false; X on the window hides it and it asks again next launch, Skip or Finish remembers "done". Not run on Windows: the window showing, focus, the OpenRouter browser round trip.
+
 TODO that needs a product decision (not invented): update public key (none compiled in, so the client is inert), a user setting "automatic updates",
 the previous version for `Watchdog::track` (nothing records it, so a failed update is pinned but never rolled back), running the installer,
-a real `Reverter` (verify the signature first), notice to the user when a hotkey is taken, the first-run wizard,
+a real `Reverter` (verify the signature first), notice to the user when a hotkey is taken,
 and whether the updater's own files join `appcore::EXTRA_OWNED_FILES`.

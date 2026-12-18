@@ -11,7 +11,10 @@
 //!
 //! TODO (product, not invented): a notice when a hotkey is taken by another program or the hotkey
 //! thread died (`hotkeys_died`: the service is restarted, the user is not told); remembered window
-//! positions (`window-state.json` is reserved in `EXTRA_OWNED_FILES`, nothing writes it); the first-run wizard.
+//! positions (`window-state.json` is reserved in `EXTRA_OWNED_FILES`, nothing writes it).
+//!
+//! First-run wizard: `run.rs` asks `App::wizard_needed` once after `attach`; the window opens when its page
+//! rendered too (`lifecycle::WizardGate`, shown by `show_wizard` or by `ui_ready`, whichever is second).
 //!
 //! Region overlay (V6): `start_region_marking` covers the monitor under the cursor; `finish_region` (called
 //! only from the `region_done` / `region_cancel` commands, on the blocking pool) is the ONE place that waits
@@ -259,6 +262,12 @@ impl Host {
         });
     }
 
+    /// Open the first-run wizard (centred, focused). Called from `run.rs` when the page was ready first.
+    pub fn show_wizard(&self) {
+        probe::emit("wizard_shown", &[]);
+        self.show_window(contract::WIZARD, true);
+    }
+
     fn show_window(&self, label: &'static str, center: bool) {
         self.on_ui(move |app| {
             let Some(w) = app.get_webview_window(label) else { return };
@@ -385,6 +394,9 @@ impl HostActions for Host {
     fn open_selftest(&self) {
         self.show_window(contract::SELFTEST, true);
     }
+    fn hide_wizard(&self) {
+        self.hide_window(contract::WIZARD);
+    }
     fn start_region_marking(&self) {
         probe::emit("region_requested", &[]);
         self.on_ui(|app| {
@@ -450,6 +462,20 @@ impl HostActions for Host {
     fn updates_available(&self) -> bool {
         crate::updater::ENABLED
     }
+}
+
+/// Open the wizard from its own `ui_ready` call (the page was ready after the startup decision). Posted to the
+/// UI thread like every window operation here; returns at once.
+pub fn show_wizard_window(window: &tauri::WebviewWindow) {
+    probe::emit("wizard_shown", &[]);
+    let app = window.app_handle().clone();
+    let _ = window.app_handle().run_on_main_thread(move || {
+        let Some(w) = app.get_webview_window(contract::WIZARD) else { return };
+        let _ = w.center();
+        let _ = w.unminimize();
+        let _ = w.show();
+        let _ = w.set_focus();
+    });
 }
 
 /// `popup://*` and `preview_show` leave appcore as JSON text; they go to the named window.

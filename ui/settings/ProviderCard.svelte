@@ -1,12 +1,13 @@
 <script lang="ts">
-  import { api } from "./ipc";
+  import { api as settingsApi, type ProviderApi } from "./ipc";
   import { cleanKey, looksLikeProviderKey, validateKey } from "./keys";
   import { privacyFor, warnKey } from "./privacy";
   import type { KeyTestResult, ProviderId, ProviderStatus } from "./types";
   type T = (k: string, v?: Record<string, string | number>) => string;
-  let { provider, status, confirmOn, active, reenter, t, onUse, onChanged }: {
+  // `api` is injectable so the first-run wizard can hand in its own (smaller) set of commands.
+  let { provider, status, confirmOn, active, reenter, t, onUse, onChanged, api = settingsApi }: {
     provider: ProviderId; status: ProviderStatus; confirmOn: boolean;
-    active: boolean; reenter: boolean; t: T; onUse: () => void; onChanged: () => void;
+    active: boolean; reenter: boolean; t: T; onUse: () => void; onChanged: () => void; api?: ProviderApi;
   } = $props();
   const view = $derived(privacyFor(provider, status.tier));
 
