@@ -25,6 +25,9 @@ html, body { block-size: 100%; }
 .se-top h1 { margin: 0; font-size: var(--font-size-lg); }
 .se-nav { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-2); }
 .se-nav-link {
+  font: inherit;
+  cursor: pointer;
+  background-color: transparent;
   padding-block: var(--space-1);
   padding-inline: var(--space-3);
   border-radius: 999px;
@@ -33,6 +36,11 @@ html, body { block-size: 100%; }
   border: 1px solid transparent;
 }
 .se-nav-link:hover { border-color: var(--color-border); }
+.se-nav-link:focus-visible { outline: var(--focus-ring) solid var(--color-accent); outline-offset: 2px; }
+.se-page[hidden] { display: none; } /* one section at a time */
+.se-quick { margin-block-end: var(--space-3); }
+.se-pick { display: block; margin-block-end: var(--space-3); }
+.se-cards--one { grid-template-columns: minmax(0, 1fr); }
 .se-nav-link[aria-current="true"] { color: var(--color-accent-text); background-color: var(--color-accent); }
 
 .se-scroll { overflow-y: auto; padding-block: var(--space-4); padding-inline: var(--space-6); scroll-behavior: smooth; }
