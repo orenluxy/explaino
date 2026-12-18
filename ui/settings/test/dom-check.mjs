@@ -65,6 +65,10 @@ async function open(query, root = base, sel = ".se-bar") {
 const setValue = (sel, v) => ev(`(()=>{const e=document.querySelector(${JSON.stringify(sel)});e.value=${JSON.stringify(v)};e.dispatchEvent(new Event('input',{bubbles:true}));})()`);
 const click = (sel) => ev(`document.querySelector(${JSON.stringify(sel)}).click()`);
 
+// Only one provider card exists at a time: choose it in the dropdown (the app's own <select>).
+const pick = (id) => ev(`(()=>{const e=document.querySelector('#pv-pick');e.value=${JSON.stringify(id)};e.dispatchEvent(new Event('change',{bubbles:true}));})()`).then(() => sleep(60));
+const visibleSections = () => ev(`[...document.querySelectorAll('.se-page')].filter(p=>getComputedStyle(p).display!=='none').map(p=>p.id)`);
+
 let failed = 0;
 const check = (name, ok, extra = "") => { console.log(`${ok ? "PASS" : "FAIL"}  ${name}${extra ? "  [" + extra + "]" : ""}`); if (!ok) failed++; };
 
@@ -81,6 +85,34 @@ try {
     check(`${lang}: first nav item is on the ${lang === "he" ? "right" : "left"} of the second`, navFirst === (lang === "he" ? "first-right" : "first-left"), navFirst);
     const keycapsDir = await ev(`getComputedStyle(document.querySelector('[data-testid=hk-main-value]')).direction`);
     check(`${lang}: hotkey caps stay LTR`, keycapsDir === "ltr", keycapsDir);
+
+    // tabs are real pages: exactly one section is visible, and a nav click switches it
+    const v0 = await visibleSections();
+    check(`${lang}: only one section visible at first`, v0.length === 1 && v0[0] === "page-sec-explain", JSON.stringify(v0));
+    await click("#tab-sec-hotkeys");
+    const v1 = await visibleSections();
+    check(`${lang}: nav click shows only that section`, v1.length === 1 && v1[0] === "page-sec-hotkeys", JSON.stringify(v1));
+    const sel = await ev(`JSON.stringify([...document.querySelectorAll('[role=tab]')].map(t=>t.getAttribute('aria-selected')))`);
+    check(`${lang}: exactly one tab is aria-selected`, JSON.parse(sel).filter((x) => x === "true").length === 1, sel);
+    // keyboard: arrow keys move through the tabs (RTL flips ArrowLeft/ArrowRight), focus follows
+    await ev(`document.querySelector('#tab-sec-hotkeys').focus()`);
+    const fwdKey = lang === "he" ? "ArrowLeft" : "ArrowRight";
+    await ev(`document.querySelector('#tab-sec-hotkeys').dispatchEvent(new KeyboardEvent('keydown',{key:${JSON.stringify(fwdKey)},bubbles:true,cancelable:true}))`);
+    await sleep(60);
+    const v2 = await visibleSections();
+    const foc = await ev(`document.activeElement.id`);
+    check(`${lang}: ${fwdKey} goes to the next tab and moves focus`, v2.length === 1 && v2[0] === "page-sec-blocklist" && foc === "tab-sec-blocklist", `${JSON.stringify(v2)} ${foc}`);
+    const tabIdx = await ev(`JSON.stringify([...document.querySelectorAll('[role=tab]')].map(t=>t.tabIndex))`);
+    check(`${lang}: only the selected tab is in the tab order`, JSON.parse(tabIdx).filter((x) => x === 0).length === 1, tabIdx);
+    // providers: one dropdown, exactly one card
+    await click("#tab-sec-providers");
+    const nCards = await ev(`document.querySelectorAll('.se-provider').length`);
+    const opts = await ev(`JSON.stringify([...document.querySelectorAll('#pv-pick option')].map(o=>o.textContent.trim()))`);
+    check(`${lang}: provider dropdown lists 5 providers and shows exactly one card`, nCards === 1 && JSON.parse(opts).length === 5, `${nCards} ${opts}`);
+    await pick("deepseek");
+    const nCards2 = await ev(`JSON.stringify([...document.querySelectorAll('.se-provider')].map(c=>c.dataset.provider))`);
+    check(`${lang}: choosing a provider swaps the single card`, nCards2 === '["deepseek"]', nCards2);
+    await pick("openai");
 
     // masked key field, never echoed after save
     const attrs = await ev(`(()=>{const e=document.querySelector('#pv-openai-key');return e&&{type:e.type,ac:e.autocomplete,sp:e.spellcheck}})()`);
@@ -116,9 +148,26 @@ try {
 
   // dropped legacy key fields are shown, and the matching card is flagged
   await open(`mock=1&lang=en&scenario=dropped,nokeys`);
+  await pick("openai");
   const note = await ev(`document.querySelector('[data-testid=dropped-notice]')?.textContent ?? ''`);
   const card = await ev(`document.querySelector('[data-provider=openai]').textContent`);
   check("dropped fields listed by name and OpenAI card flagged", note.includes("providers.openai.api_key") && card.includes("Enter this key again"), note.slice(0, 120));
+
+  // the notice's link switches to the AI provider section first
+  await open(`mock=1&lang=en&scenario=dropped,nokeys`);
+  const before = await visibleSections();
+  await click("[data-testid=dropped-goto]");
+  const after2 = await visibleSections();
+  check("notice link switches to the AI provider section", before[0] === "page-sec-explain" && after2.length === 1 && after2[0] === "page-sec-providers", `${before} -> ${after2}`);
+
+  // configured providers are marked in the dropdown; OpenRouter sign-in is one visible button
+  await open(`mock=1&lang=en`);
+  await click("#tab-sec-providers");
+  const marks = await ev(`JSON.stringify(Object.fromEntries([...document.querySelectorAll('#pv-pick option')].map(o=>[o.value,o.textContent.includes('configured')])))`);
+  check("dropdown marks only the configured provider (anthropic in the mock)", marks === '{"anthropic":true,"openai":false,"google":false,"deepseek":false,"openrouter":false}', marks);
+  await click("[data-testid=pv-quick-openrouter]");
+  const orCard = await ev(`JSON.stringify({card:[...document.querySelectorAll('.se-provider')].map(c=>c.dataset.provider),signin:[...document.querySelectorAll('.se-provider button')].some(b=>b.textContent.includes('Sign in'))})`);
+  check("OpenRouter quick button shows its card with the sign-in button", orCard === '{"card":["openrouter"],"signin":true}', orCard);
 
   // about-me: a long paste is cut by code points, and the user is told
   await open(`mock=1&lang=en`);
@@ -130,13 +179,15 @@ try {
 
   // PLAN 6 / S3 ratings and the D14 warning text
   await open(`mock=1&lang=en`);
-  const rate = (p) => ev(`document.querySelector('[data-provider=${p}]').dataset.rating`);
+  const rate = async (p) => { await pick(p); return ev(`document.querySelector('[data-provider=${p}]').dataset.rating`); };
   check("ratings: anthropic high, openai high, google (tier unknown) low, deepseek low, openrouter medium_high",
     (await rate("anthropic")) === "high" && (await rate("openai")) === "high" && (await rate("google")) === "low" &&
     (await rate("deepseek")) === "low" && (await rate("openrouter")) === "medium_high");
+  await pick("google");
   const warnOn = await ev(`document.querySelector('[data-testid=warn-google]')?.textContent ?? ''`);
   check("google (tier unknown): warning strip says it asks once each start", warnOn.includes("asks you once"), warnOn);
   await click("#pr-confirm");
+  await pick("deepseek");
   const warnOff = await ev(`document.querySelector('[data-testid=warn-deepseek]')?.textContent ?? ''`);
   check("confirm switched off: warning says the question is switched off", warnOff.includes("switched off") && !warnOff.includes("asks you once"), warnOff);
   await open(`mock=1&lang=en&scenario=googlepaid`);
@@ -237,6 +288,7 @@ try {
 
   // key box is cleared when saving fails too
   await open(`mock=1&lang=en&scenario=keysavefail`);
+  await pick("openai");
   await setValue("#pv-openai-key", "sk-FAILSAVE-1234567890");
   await ev(`[...document.querySelectorAll('[data-provider=openai] button')].find(b=>b.textContent.includes('Save key')).click()`);
   await sleep(400);

@@ -5,6 +5,7 @@
   import { droppedProviders, fieldKey } from "./errors";
   import { makeT, type Strings } from "./i18n";
   import { loadScreen, type Part } from "./load-logic";
+  import { SECTIONS, keyTarget, sectionForReason, rememberSection, rememberedSection, type SectionId } from "./nav-logic";
   import {
     beginDelete, beginSave, blockingReasons, canRevert, canSave, describeSaveError, emptySlot, endDelete, endSave, guardedHotkeyCheck,
     initialOps, reconcileAfterSave, runSave, type Slots,
@@ -38,7 +39,16 @@
   let langPick = $state<"he" | "en" | null>(urlLang); // the URL language is only the starting value
   let saveState = $state<"idle" | "saving" | "saved">("idle");
   let saveError = $state("");
-  let activeNav = $state("sec-explain");
+  let activeNav = $state<SectionId>(rememberedSection());
+  // One section is visible at a time. Anything that points at a section calls this first.
+  function goTo(id: SectionId) { activeNav = id; rememberSection(id); }
+  function onNavKey(e: KeyboardEvent) {
+    const next = keyTarget(activeNav, e.key, lang === "he");
+    if (!next) return;
+    e.preventDefault();
+    goTo(next);
+    queueMicrotask(() => document.getElementById(`tab-${next}`)?.focus());
+  }
 
   const lang = $derived<"he" | "en">(langPick ?? draft?.ui_language ?? "he");
   const strings = $derived(all[lang]);
@@ -164,6 +174,8 @@
         setTimeout(() => { if (saveState === "saved") saveState = "idle"; }, 2500);
       } else if (out.kind === "blocked") {
         for (const k of ["main", "region"] as HotkeySlot[]) { const f = out.fresh[k]; if (f) slots[k] = f; }
+        const where = out.reasons.map(sectionForReason).find((x) => x);
+        if (where) goTo(where); // show the section that holds the problem
         saveError = out.reasons.includes("hotkey_failed") ? t("hk.check_failed") : t("bar.fix");
       } else if (out.kind === "error") {
         const v = describeSaveError(out.error);
@@ -185,11 +197,10 @@
   }
 
   const droppedInfo = $derived(droppedProviders(dropped));
-  const nav = [
-    ["sec-explain", "nav.explain"], ["sec-hotkeys", "nav.hotkeys"], ["sec-blocklist", "nav.blocklist"],
-    ["sec-providers", "nav.providers"], ["sec-aboutme", "nav.aboutme"], ["sec-privacy", "nav.privacy"],
-    ["sec-appearance", "nav.appearance"], ["sec-about", "nav.about"],
-  ] as const;
+  const navKeys: Record<SectionId, string> = {
+    "sec-explain": "nav.explain", "sec-hotkeys": "nav.hotkeys", "sec-blocklist": "nav.blocklist", "sec-providers": "nav.providers",
+    "sec-aboutme": "nav.aboutme", "sec-privacy": "nav.privacy", "sec-appearance": "nav.appearance", "sec-about": "nav.about",
+  };
 </script>
 
 <div class="se-shell glass">
@@ -200,12 +211,13 @@
   {:else}
     <header class="se-top">
       <h1>{t("title")}</h1>
-      <nav class="se-nav" aria-label={t("nav.label")}>
-        {#each nav as [id, key] (id)}
-          <a href={`#${id}`} class="se-nav-link" aria-current={activeNav === id ? "true" : undefined}
-             onclick={() => (activeNav = id)}>{t(key)}</a>
+      <div class="se-nav" role="tablist" aria-label={t("nav.label")} tabindex="-1" onkeydown={onNavKey}>
+        {#each SECTIONS as id (id)}
+          <button type="button" role="tab" id={`tab-${id}`} class="se-nav-link" aria-controls={`page-${id}`}
+                  aria-selected={activeNav === id} tabindex={activeNav === id ? 0 : -1}
+                  onclick={() => goTo(id)}>{t(navKeys[id])}</button>
         {/each}
-      </nav>
+      </div>
     </header>
 
     <div class="se-scroll">
@@ -216,7 +228,10 @@
             <p>{t("notice.dropped.body", { fields: dropped.join(", ") })}</p>
             {#if droppedInfo.providers.length}<p>{droppedInfo.providers.map((p) => t(`pv.name.${p}`)).join(", ")}</p>{/if}
           </div>
-          <button type="button" class="glass-button" onclick={() => (noticeOpen.dropped = false)}>{t("notice.dismiss")}</button>
+          <div class="se-actions">
+            <button type="button" class="glass-button" data-testid="dropped-goto" onclick={() => goTo("sec-providers")}>{t("notice.goto_providers")}</button>
+            <button type="button" class="glass-button" onclick={() => (noticeOpen.dropped = false)}>{t("notice.dismiss")}</button>
+          </div>
         </div>
       {/if}
       {#if (loadStatus === "recovered_from_corrupt" || loadStatus === "from_newer_version") && noticeOpen.status}
@@ -226,16 +241,32 @@
         </div>
       {/if}
 
-      <ExplainSection bind:draft {languages} {t} onUiLanguage={() => (langPick = null)} failed={failedParts.includes("languages")} onRetry={() => retryPart("languages")} />
-      <HotkeysSection bind:draft {t} {slots} onRetry={retrySlot} />
-      <BlocklistSection bind:draft {t} {paused} onPause={setPaused} failed={failedParts.includes("paused")} onRetry={() => retryPart("paused")} />
-      {#key epoch}
-        <ProvidersSection bind:draft {t} {statuses} reenter={droppedInfo.providers} onChanged={refreshStatuses} failed={failedParts.includes("providers")} onRetry={() => retryPart("providers")} />
-      {/key}
-      <AboutMeSection bind:draft {t} />
-      <PrivacySection bind:draft {t} onDeleted={afterDelete} {epoch} saving={ops.saving} onBeginDelete={() => beginDelete(ops)} onEndDelete={() => endDelete(ops)} />
-      <AppearanceSection bind:draft {t} />
-      <AboutSection bind:draft {t} {lang} {info} failed={failedParts.includes("info")} onRetry={() => retryPart("info")} />
+      <div class="se-page" role="tabpanel" id="page-sec-explain" aria-labelledby="tab-sec-explain" hidden={activeNav !== "sec-explain"}>
+        <ExplainSection bind:draft {languages} {t} onUiLanguage={() => (langPick = null)} failed={failedParts.includes("languages")} onRetry={() => retryPart("languages")} />
+      </div>
+      <div class="se-page" role="tabpanel" id="page-sec-hotkeys" aria-labelledby="tab-sec-hotkeys" hidden={activeNav !== "sec-hotkeys"}>
+        <HotkeysSection bind:draft {t} {slots} onRetry={retrySlot} />
+      </div>
+      <div class="se-page" role="tabpanel" id="page-sec-blocklist" aria-labelledby="tab-sec-blocklist" hidden={activeNav !== "sec-blocklist"}>
+        <BlocklistSection bind:draft {t} {paused} onPause={setPaused} failed={failedParts.includes("paused")} onRetry={() => retryPart("paused")} />
+      </div>
+      <div class="se-page" role="tabpanel" id="page-sec-providers" aria-labelledby="tab-sec-providers" hidden={activeNav !== "sec-providers"}>
+        {#key epoch}
+          <ProvidersSection bind:draft {t} {statuses} reenter={droppedInfo.providers} onChanged={refreshStatuses} failed={failedParts.includes("providers")} onRetry={() => retryPart("providers")} />
+        {/key}
+      </div>
+      <div class="se-page" role="tabpanel" id="page-sec-aboutme" aria-labelledby="tab-sec-aboutme" hidden={activeNav !== "sec-aboutme"}>
+        <AboutMeSection bind:draft {t} />
+      </div>
+      <div class="se-page" role="tabpanel" id="page-sec-privacy" aria-labelledby="tab-sec-privacy" hidden={activeNav !== "sec-privacy"}>
+        <PrivacySection bind:draft {t} onDeleted={afterDelete} {epoch} saving={ops.saving} onBeginDelete={() => beginDelete(ops)} onEndDelete={() => endDelete(ops)} />
+      </div>
+      <div class="se-page" role="tabpanel" id="page-sec-appearance" aria-labelledby="tab-sec-appearance" hidden={activeNav !== "sec-appearance"}>
+        <AppearanceSection bind:draft {t} />
+      </div>
+      <div class="se-page" role="tabpanel" id="page-sec-about" aria-labelledby="tab-sec-about" hidden={activeNav !== "sec-about"}>
+        <AboutSection bind:draft {t} {lang} {info} failed={failedParts.includes("info")} onRetry={() => retryPart("info")} />
+      </div>
     </div>
 
     <footer class="se-bar" aria-live="polite">

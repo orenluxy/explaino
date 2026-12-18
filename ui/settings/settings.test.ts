@@ -8,6 +8,7 @@ import { cleanKey, looksLikeProviderKey, validateKey } from "./keys";
 import { confirmMatches, fill, formatDate, makeT } from "./i18n";
 import { droppedProviders, fieldKey, toIpcError } from "./errors";
 import { createSettingsMock, defaultSettings } from "./mock";
+import { SECTIONS, keyTarget, rememberSection, rememberedSection, sectionForReason } from "./nav-logic";
 
 const dir = __dirname;
 const rust = readFileSync(join(dir, "../../crates/settings/src/lib.rs"), "utf8");
@@ -242,5 +243,53 @@ describe("source rules", () => {
     expect(src).not.toMatch(/style:[a-z-]+=/);
     expect(src).not.toMatch(/\{@html/);
     expect(src).not.toMatch(/location\.(search|hash)\s*=|history\.(push|replace)State/);
+  });
+});
+
+describe("settings pages (one section at a time)", () => {
+  const app = readFileSync(join(dir, "App.svelte"), "utf8");
+  const providers = readFileSync(join(dir, "sections/ProvidersSection.svelte"), "utf8");
+  const en = JSON.parse(readFileSync(join(dir, "strings.en.json"), "utf8")) as Record<string, string>;
+  it("has one tab per section, and every tab has a title string", () => {
+    expect(SECTIONS.length).toBe(8);
+    for (const id of SECTIONS) {
+      expect(app, id).toContain(`id="page-${id}"`);
+      expect(readdirSync(join(dir, "sections")).map((f) => readFileSync(join(dir, "sections", f), "utf8")).join("\n"), id).toContain(`id="${id}"`);
+    }
+    expect(en["nav.providers"]).toBeDefined();
+  });
+  it("hides every panel except the active one", () => {
+    expect((app.match(/hidden=\{activeNav !== "sec-[a-z]+"\}/g) ?? []).length).toBe(SECTIONS.length);
+    expect(app).not.toMatch(/href=\{`#\$\{id\}`\}/); // no scroll-anchor nav any more
+  });
+  it("arrow keys move between tabs, RTL flips left/right, ends wrap", () => {
+    expect(keyTarget("sec-explain", "ArrowRight", false)).toBe("sec-hotkeys");
+    expect(keyTarget("sec-explain", "ArrowLeft", false)).toBe("sec-about");
+    expect(keyTarget("sec-explain", "ArrowLeft", true)).toBe("sec-hotkeys");
+    expect(keyTarget("sec-explain", "ArrowRight", true)).toBe("sec-about");
+    expect(keyTarget("sec-about", "ArrowRight", false)).toBe("sec-explain");
+    expect(keyTarget("sec-hotkeys", "Home", false)).toBe("sec-explain");
+    expect(keyTarget("sec-hotkeys", "End", true)).toBe("sec-about");
+    expect(keyTarget("sec-hotkeys", "a", false)).toBeNull();
+  });
+  it("remembers the last section for the session", () => {
+    expect(rememberedSection()).toBe("sec-explain");
+    rememberSection("sec-privacy");
+    expect(rememberedSection()).toBe("sec-privacy");
+    rememberSection("sec-explain");
+  });
+  it("a blocked save jumps to the section that holds the problem", () => {
+    expect(sectionForReason("hotkey_conflict")).toBe("sec-hotkeys");
+    expect(sectionForReason("hotkey_text")).toBe("sec-hotkeys");
+    expect(sectionForReason("rules")).toBe("sec-blocklist");
+    expect(sectionForReason("limits")).toBe("sec-aboutme");
+    expect(sectionForReason("not_ready")).toBeNull();
+  });
+  it("provider list is one dropdown with one card, configured marked, OpenRouter shortcut kept", () => {
+    expect(providers).toContain("<select");
+    expect((providers.match(/<ProviderCard/g) ?? []).length).toBe(1);
+    expect(providers).toContain("pv.opt.configured");
+    expect(providers).toContain("pv-quick-openrouter");
+    expect(providers).toContain('<option value="openrouter">');
   });
 });
