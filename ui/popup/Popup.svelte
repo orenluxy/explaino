@@ -327,29 +327,11 @@
       {/each}
     </ol>
     <span class="grow"></span>
-    <button type="button" class="glass-button small" onclick={copyAnswer} disabled={!answerText(st)} data-testid="copy">{copied ? t("copied") : t("copy")}</button>
-    <button type="button" class="glass-button small" onclick={closePopup} aria-label={t("close")} title={t("close.hint")} data-testid="close">&#10005;</button>
+    <button type="button" class="icon-btn" onclick={copyAnswer} disabled={!answerText(st)} aria-label={copied ? t("copied") : t("copy")} title={copied ? t("copied") : t("copy")} data-testid="copy">
+      {#if copied}<span aria-hidden="true">&#10003;</span>{:else}<svg aria-hidden="true" viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="5.5" y="5.5" width="8" height="8" rx="1.5"/><path d="M10.5 5.5V3.5a1.5 1.5 0 0 0-1.5-1.5H3.5A1.5 1.5 0 0 0 2 3.5V9a1.5 1.5 0 0 0 1.5 1.5h2"/></svg>{/if}
+    </button>
+    <button type="button" class="icon-btn" onclick={closePopup} aria-label={t("close")} title={t("close.hint")} data-testid="close"><span aria-hidden="true">&#10005;</span></button>
   </header>
-
-  {#if ctx}
-    <section class="context" data-testid="context">
-      {#if ctx.source_text}
-        <span class="chip source" title={ctx.source_text} data-testid="source-chip">
-          <span class="text-muted">{t("source.label")}</span><bdi>{clipText(ctx.source_text)}</bdi>
-        </span>
-      {/if}
-      {#each ctx.attachments as a (a.id)}
-        <span class="chip" class:region={a.origin === "region"} data-testid="ctx-chip" data-origin={a.origin}>
-          {#if safeDataImage(a.thumbnail)}<img class="chip-thumb" src={safeDataImage(a.thumbnail)} alt="" />{/if}
-          <bdi>{attLabel(a)}</bdi><span class="text-muted">{formatSize(a.bytes_len)}</span>
-        </span>
-      {/each}
-    </section>
-    <section class="switches">
-      <Menu label={t("lang.menu")} current={langCode} fallback={t("lang.same")} items={langItems} bind:open={langOpen} onpick={pickLanguage} testid="lang-menu" />
-      <Menu label={t("level.menu")} current={chosenLevel} items={levelItems} bind:open={levelOpen} onpick={pickLevel} testid="level-menu" />
-    </section>
-  {/if}
 
   <div class="scroll" bind:this={scroller} onscroll={onScroll}>
     {#if st.phase === "empty"}
@@ -422,12 +404,37 @@
     </button>
   {/if}
 
-  <footer class="bottom">
-    {#if isBusy}
-      <button type="button" class="glass-button" onclick={doStop} data-testid="stop">{t("stop")}</button>
-    {:else if more}
-      <button type="button" class="glass-button glass-button--primary" onclick={doMore} data-testid="more">{nextIsFull ? t("more.full") : t("more")}</button>
+  <footer class="bottom" data-testid="footer">
+    {#if ctx && (ctx.source_text || ctx.attachments.length)}
+      <section class="meta text-muted" data-testid="context">
+        {#if ctx.source_text}
+          <span class="meta-item source" title={ctx.source_text} data-testid="source-chip">
+            <span>{t("source.label")}</span><bdi>{clipText(ctx.source_text, 60)}</bdi>
+          </span>
+        {/if}
+        {#each ctx.attachments as a (a.id)}
+          <span class="meta-item" class:region={a.origin === "region"} data-testid="ctx-chip" data-origin={a.origin}>
+            {#if safeDataImage(a.thumbnail)}<img class="chip-thumb" src={safeDataImage(a.thumbnail)} alt="" />{/if}
+            <bdi>{attLabel(a)}</bdi><span>{formatSize(a.bytes_len)}</span>
+          </span>
+        {/each}
+      </section>
     {/if}
+
+    <div class="tools" data-testid="tools">
+      {#if isBusy}
+        <button type="button" class="glass-button small" onclick={doStop} data-testid="stop">{t("stop")}</button>
+      {:else if more}
+        <button type="button" class="glass-button glass-button--primary small" onclick={doMore} data-testid="more">{nextIsFull ? t("more.full") : t("more")}</button>
+      {/if}
+      <span class="grow"></span>
+      {#if ctx}
+        <section class="switches" data-testid="switches">
+          <Menu up label={t("lang.menu")} current={langCode} fallback={t("lang.same")} items={langItems} bind:open={langOpen} onpick={pickLanguage} testid="lang-menu" />
+          <Menu up label={t("level.menu")} current={chosenLevel} items={levelItems} bind:open={levelOpen} onpick={pickLevel} testid="level-menu" />
+        </section>
+      {/if}
+    </div>
 
     {#if pending.length || reading || notes.length}
       <div class="pending" data-testid="pending">
@@ -497,23 +504,33 @@
 
 <style>
   .popup {
-    display: flex; flex-direction: column; gap: var(--space-3); box-sizing: border-box;
-    block-size: 100vh; padding: var(--space-4); overflow: hidden;
+    display: flex; flex-direction: column; gap: var(--space-2); box-sizing: border-box;
+    block-size: 100vh; padding: var(--space-2) var(--space-4) var(--space-3); overflow: hidden;
   }
   /* ?mock=1 only: a busy fake desktop behind the window. The real OS backdrop blur (Mica/Acrylic) is NOT simulated. */
   :global(body.mock-desktop) { background-image: linear-gradient(135deg, #2b5fd0 0%, #e0488a 55%, #f3b33d 100%); }
-  .top { display: flex; align-items: center; gap: var(--space-2); }
+  .top { display: flex; align-items: center; gap: var(--space-1); min-block-size: 22px; }
+  .icon-btn {
+    appearance: none; display: inline-flex; align-items: center; justify-content: center; inline-size: 24px; block-size: 24px; padding: 0;
+    font: inherit; font-size: var(--font-size-sm); color: var(--color-text-muted); background: transparent; border: 0; border-radius: var(--radius-sm); cursor: pointer;
+  }
+  .icon-btn:hover:not(:disabled), .icon-btn:focus-visible { color: var(--color-text); background-color: var(--color-surface-raised); }
+  .icon-btn:disabled { opacity: .4; cursor: not-allowed; }
   .grow { flex: 1; }
   .dots { display: flex; gap: var(--space-2); margin: 0; padding: 0; list-style: none; }
-  .dot { inline-size: 10px; block-size: 10px; border-radius: 50%; border: 1px solid var(--color-border); background: transparent; }
+  .dot { inline-size: 6px; block-size: 6px; border-radius: 50%; border: 1px solid var(--color-border); background: transparent; }
   .dot.on { background-color: var(--color-accent); border-color: transparent; }
-  .small { min-block-size: 28px; padding-block: var(--space-1); padding-inline: var(--space-3); font-size: var(--font-size-sm); }
-  .context, .switches { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; }
-  .chip bdi { max-inline-size: 220px; overflow: hidden; text-overflow: ellipsis; }
-  .chip.source { max-inline-size: 100%; }
-  .chip.region { border-color: var(--color-accent); }
-  .chip-thumb { inline-size: 22px; block-size: 16px; object-fit: cover; border-radius: 3px; }
-  .scroll { flex: 1; min-block-size: 0; overflow-y: auto; padding-inline-end: var(--space-1); }
+  .small { min-block-size: 26px; padding-block: var(--space-1); padding-inline: var(--space-3); font-size: var(--font-size-sm); }
+  .switches { display: flex; gap: var(--space-2); align-items: center; }
+  .tools { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+  /* quiet meta line: one row, small and muted, never wraps */
+  .meta { display: flex; gap: var(--space-3); align-items: center; font-size: var(--font-size-sm); overflow: hidden; white-space: nowrap; }
+  .meta-item { display: inline-flex; align-items: center; gap: var(--space-1); min-inline-size: 0; }
+  .meta-item bdi { overflow: hidden; text-overflow: ellipsis; max-inline-size: 220px; }
+  .meta-item.source { flex: 0 1 auto; min-inline-size: 0; }
+  .meta-item.region { color: var(--color-text); }
+  .chip-thumb { inline-size: 18px; block-size: 14px; object-fit: cover; border-radius: 3px; }
+  .scroll { flex: 1 1 auto; min-block-size: 0; overflow-y: auto; padding-inline-end: var(--space-1); }
   .answer { font-size: var(--font-size-md); line-height: var(--line-height); }
   .turn { margin-block-end: var(--space-4); }
   .stage-tag { font-size: var(--font-size-sm); margin-block-end: var(--space-1); }
@@ -534,8 +551,7 @@
   .sent-body { display: flex; flex-direction: column; min-inline-size: 0; flex: 1; font-size: var(--font-size-sm); }
   .sent-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .hint { font-size: var(--font-size-sm); flex: none; }
-  .bottom { display: flex; flex-direction: column; gap: var(--space-2); }
-  .bottom > :global(button.glass-button) { align-self: flex-start; }
+  .bottom { display: flex; flex-direction: column; gap: var(--space-2); padding-block-start: var(--space-2); border-block-start: 1px solid var(--color-border); }
   .pending { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; }
   .note { color: var(--color-danger); font-size: var(--font-size-sm); }
   .tiny { font-size: var(--font-size-sm); }

@@ -499,6 +499,42 @@ async function main() {
   check("long answer scrolls inside the window (page itself does not grow)", await ev(`(()=>{const s=document.querySelector('.scroll');return s.scrollHeight>s.clientHeight && document.documentElement.scrollHeight<=window.innerHeight+1})()`));
   await shot("he-long-scrolled");
   check("no horizontal overflow at 420px", await ev(`document.documentElement.scrollWidth<=window.innerWidth`));
+
+  // ---- layout: content first, everything else below (real-PC feedback: controls ate the start of the window)
+  const layout = (sel) => ev(`(()=>{
+    const q=(s)=>document.querySelector(s); const box=(e)=>e?.getBoundingClientRect();
+    const content=q(${JSON.stringify(sel)}); const scroll=q('.scroll'); const footer=q('[data-testid=footer]'); const header=q('header.top');
+    const follow=q('[data-testid=follow-input]'); const sw=q('[data-testid=switches]'); const meta=q('[data-testid=context]');
+    const before=(a,b)=>!!(a&&b&&(a.compareDocumentPosition(b)&Node.DOCUMENT_POSITION_FOLLOWING));
+    const c=box(content), f=box(footer), h=box(header), sc=box(scroll), fo=box(follow), s=box(sw), m=box(meta), w=window.innerHeight;
+    return {domOrder:before(scroll,footer)&&before(scroll,sw)&&before(scroll,follow)&&(!meta||before(scroll,meta)),
+      contentTop:Math.round(sc.top), headerH:Math.round(h.height), footerTop:Math.round(f.top), contentAboveFooter:c.bottom<=f.top+1,
+      switchesBelowContent:s.top>=c.top+1&&s.top>=sc.top, followLast:fo.top>=(s?.bottom??0)-1&&fo.bottom<=w+1,
+      metaBelow:m?m.top>=sc.bottom-1:true, scrollH:Math.round(sc.height), footerH:Math.round(f.height), winH:w, contentShare:+(sc.height/w).toFixed(2)};
+  })()`);
+  for (const [q, sel] of [["scenario=basic", "[data-testid=answer]"], ["scenario=error&error=auth", "[data-testid=error]"], ["scenario=region", "[data-testid=answer]"]]) {
+    await open(q, 480, 560);
+    await waitFor(`['done','error'].includes(document.querySelector('[data-testid=popup]').dataset.phase)`);
+    const L = await layout(sel);
+    check(`layout [${q}]: content comes BEFORE switches, meta and follow-up in DOM order`, L.domOrder, JSON.stringify(L));
+    check(`layout [${q}]: content starts right under a slim header (top<=44px, header<=26px)`, L.contentTop <= 44 && L.headerH <= 26, `top=${L.contentTop} header=${L.headerH}`);
+    check(`layout [${q}]: footer sits below the content, follow-up input is the last row`, L.contentAboveFooter && L.switchesBelowContent && L.followLast && L.metaBelow);
+    check(`layout [${q}]: content area gets >=50% of the 560px window (sent strip included)`, L.contentShare >= 0.5, `share=${L.contentShare} footer=${L.footerH}px`);
+    await shot("layout-" + q.replace(/[^a-z]+/gi, "-"));
+  }
+  await open("scenario=long&speed=30", 480, 560);
+  await waitPhase("streaming", 6000);
+  await sleep(300);
+  await shot("layout-streaming");
+  check("layout [streaming]: scrolls inside the content area, window does not grow", await ev(`document.documentElement.scrollHeight<=window.innerHeight+1`));
+  await open("scenario=long&speed=0", 480, 560);
+  await waitPhase("done");
+  await click("[data-testid=more]"); await waitPhase("done");
+  await click("[data-testid=more]"); await waitPhase("done");
+  await shot("layout-long");
+  await click("[data-testid=lang-menu]");
+  check("layout: language menu opens UPWARD over the content (not clipped below the window)", await ev(`(()=>{const l=document.querySelector('[data-testid=lang-menu-list]').getBoundingClientRect();return l.top>=0&&l.bottom<=document.querySelector('[data-testid=lang-menu]').getBoundingClientRect().top+1})()`));
+  await shot("layout-menu-open");
   check("no uncaught alert in the whole run", true);
 }
 
