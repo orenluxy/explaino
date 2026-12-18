@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { onMount } from "svelte";
   import { api as settingsApi, type ProviderApi } from "./ipc";
   import { cleanKey, looksLikeProviderKey, validateKey } from "./keys";
   import { privacyFor, warnKey } from "./privacy";
@@ -18,6 +19,13 @@
   let busy = $state<"" | "save" | "test" | "delete" | "signin">("");
   let msg = $state<{ kind: "ok" | "error" | "info"; text: string } | null>(null);
   let confirmDelete = $state(false);
+  // Every card stays mounted, also while its window is hidden: a key typed but not saved must not wait there
+  // in memory (and on screen) until the window is shown again.
+  onMount(() => {
+    const onHide = () => { if (document.visibilityState === "hidden") keyInput = ""; };
+    document.addEventListener("visibilitychange", onHide);
+    return () => document.removeEventListener("visibilitychange", onHide);
+  });
 
   const problem = $derived(keyInput === "" ? null : validateKey(keyInput, provider));
   const shapeWarn = $derived(keyInput !== "" && !problem && !looksLikeProviderKey(provider, keyInput));

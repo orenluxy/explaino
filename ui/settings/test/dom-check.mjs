@@ -176,6 +176,16 @@ try {
   const kept2 = await ev(`JSON.stringify({about:document.querySelector('#about-me').value,hk:document.querySelector('[data-testid=hk-main-value]').textContent})`);
   check("show again with unsaved edits: the draft is kept, nothing is overwritten", kept2.includes("typed, unsaved") && kept2.includes("K") && !kept2.includes("J"), kept2);
 
+  // hiding the window drops a key that was typed but not saved
+  await open(`mock=1&lang=en`);
+  await click("#tab-sec-providers");
+  await pick("openai");
+  await setValue("#pv-openai-key", "typed-then-hidden");
+  await ev(`(()=>{Object.defineProperty(document,'visibilityState',{configurable:true,get:()=>'hidden'});document.dispatchEvent(new Event('visibilitychange'));})()`);
+  await sleep(100);
+  const hiddenVal = await ev(`document.querySelector('#pv-openai-key').value`);
+  check("hiding the window clears an unsaved typed key", hiddenVal === "", JSON.stringify(hiddenVal));
+
   // dropped legacy key fields are shown, and the matching card is flagged
   await open(`mock=1&lang=en&scenario=dropped,nokeys`);
   await pick("openai");
